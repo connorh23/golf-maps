@@ -313,6 +313,7 @@ function measure(){
 // Shaped shots. A shot can start along an aim line that points away from its target and curve back to it. Dragging the shot line sideways sets the
 // aim point; dragging it back onto the line makes the shot straight again. A shape is kept per shot as t, how far along the shot the aim point sits (0 to 1),
 // and a, the angle in radians from the target line to the aim line (left is positive), so it holds when the points move. Only a is drawn: the grip sits at gripAt.
+const AIM='#de7348'; // the aim line and what goes with it; index.html has the same color for its handle
 const MAX_BEND=20*Math.PI/180;let bends=[],bendTags=[],bending=null,leftHanded=false;
 function readHand(){try{leftHanded=localStorage.getItem('hand')==='left'}catch{leftHanded=false}}
 readHand();
@@ -1054,10 +1055,10 @@ map.on('load',async()=>{
  map.addLayer({id:'arcs-stock',type:'line',source:'arcs',filter:['==',['get','k'],'stock'],layout:{'line-cap':'round'},paint:{'line-color':'#ffe14a','line-width':4}});
  const shot=k=>['==',['get','k'],k];
  map.addLayer({id:'shots-target',type:'line',source:'shots',filter:shot('target'),paint:{'line-color':'#fff','line-width':1.75,'line-opacity':.9,'line-dasharray':[1.5,2.5]}});
- map.addLayer({id:'shots-aim-edge',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':'#10261d','line-width':5,'line-opacity':.45}});map.addLayer({id:'shots-aim',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':'#ff9be3','line-width':2.5}});
- map.addLayer({id:'shots-reach-edge',type:'line',source:'shots',filter:shot('reach'),paint:{'line-color':'#10261d','line-width':4,'line-opacity':.35}});map.addLayer({id:'shots-reach',type:'line',source:'shots',filter:shot('reach'),paint:{'line-color':'#ff9be3','line-width':1.75,'line-dasharray':[3,2.5]}});
- map.addLayer({id:'shots-part-edge',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':2.5,'line-opacity':.35}});map.addLayer({id:'shots-part',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':'#ff9be3','line-width':1.1}});
- map.addLayer({id:'ends-edge',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':4.5,'line-opacity':.4}});map.addLayer({id:'ends',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':'#ff9be3','line-width':2}});
+ map.addLayer({id:'shots-aim-edge',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':'#06231a','line-width':7,'line-opacity':.85}});map.addLayer({id:'shots-aim',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':AIM,'line-width':3.5}});
+ map.addLayer({id:'shots-reach-edge',type:'line',source:'shots',filter:shot('reach'),paint:{'line-color':'#06231a','line-width':5,'line-opacity':.7}});map.addLayer({id:'shots-reach',type:'line',source:'shots',filter:shot('reach'),paint:{'line-color':AIM,'line-width':2.25,'line-dasharray':[3,2.5]}});
+ map.addLayer({id:'shots-part-edge',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':'#06231a','line-width':3,'line-opacity':.65}});map.addLayer({id:'shots-part',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':AIM,'line-width':1.1}});
+ map.addLayer({id:'ends-edge',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':5.5,'line-opacity':.8}});map.addLayer({id:'ends',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':AIM,'line-width':2}});
  map.addLayer({id:'shots-edge',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':6,'line-opacity':.55}});map.addLayer({id:'shots',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#fff','line-width':3}});
  setTimeout(()=>document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show'),innerWidth<=760?0:6000); // credits fold into the i button
  status('');route();addEventListener('hashchange',route);
