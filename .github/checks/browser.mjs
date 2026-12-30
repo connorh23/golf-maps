@@ -50,6 +50,8 @@ async function visit(size,label){
   await page.goto(`${base}#${course.id}-hole-${hole.n}`);
   await until(`hole ${hole.n} with its shot markers`,n=>document.body.innerText.includes('Hole '+n)&&document.querySelectorAll('.maplibregl-marker').length>=2,hole.n);
   await until('the hole to finish loading',loaded);
+  const spots={3:2,4:3,5:4}[hole.par];
+  if(spots)await until(`${spots-1} target points on a par ${hole.par}`,n=>document.querySelectorAll('.spot').length===n,spots);
   await page.$eval('.bend',b=>{b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))});
   await until('a shaped shot',()=>/\d+ yd (draw|fade)/.test(document.getElementById('shots').textContent));
   await page.$eval('#save',b=>b.click());
