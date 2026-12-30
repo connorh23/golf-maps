@@ -8,6 +8,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `states/<state>.json`: the short list the page opens with. `node tools/build.mjs` makes it from `courses/`, and the site checks fail if it is out of date.
 - `geo/`, `topo/`: course shapes and contour data
 - `img/`, `scene/`: aerial photos and data for the rendered view
+- `topo/<id>-sample.json`, `scene/<id>-sample.png`: the terrain around the course's three `sample` holes, for people without Pro. `tools/build.mjs` makes these too. The app doesn't use them yet.
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
 - `sync.js`: keeps clubs, plans, settings and favorites in the player's account
 
@@ -25,9 +26,23 @@ Clubs, saved plans, layer settings and favorites are always kept in the browser.
 
 Clerk holds 8 KB per person: about 60 saved plans if every note uses all 80 characters, and more with shorter notes. When an account is full the player is told, and the rest stays in the browser. To outgrow that, give `sync.js` a different `store` (`read` and `patch`) backed by a database, and copy the items across.
 
+## Free and paid files
+
+This is ready for a paid tier, but nothing is locked: everything here is public.
+
+| File | Holds | Will be |
+| --- | --- | --- |
+| `courses/`, `states/`, `geo/` | Holes and shapes from OpenStreetMap, tees from OpenGolfAPI | Free, as their license requires |
+| `scene/<id>.json` | Water, paths, buildings and trees, partly from OpenStreetMap | Free |
+| `img/` | Aerial photos | Free |
+| `*-sample` files | Terrain around the sample holes, and only the broad shape of the land elsewhere | Free |
+| `topo/<id>.json`, `scene/<id>.png` | Contours and heights, from USGS elevation data only | Pro |
+
+The site checks fail if anything else gets into the Pro files. The contours are cut off along an outline based on the course's OpenStreetMap shape. Ask the lawyer about that before charging.
+
 ## Making a change
 
-After changing anything in `courses/`, run `node tools/build.mjs` and commit what it writes.
+After changing anything in `courses/`, `topo/` or `scene/`, run `node tools/build.mjs` and commit what it writes.
 
 Put each change on its own branch and open a pull request into `main` with auto-merge on. It merges once the **Site checks** job passes. To run the same checks locally (Node 22 or later, and Chrome):
 
