@@ -64,6 +64,10 @@ async function visit(size,label){
   }
   await page.$eval('.bend',b=>{b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))});
   await until('a shaped shot',()=>/\d+ yd (draw|fade)/.test(document.getElementById('shots').textContent));
+  await page.$eval('.bend',b=>{for(const key of ['ArrowUp','Enter'])b.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))});
+  await page.type('.aim-name input','Tall fir');
+  await page.keyboard.press('Enter');
+  await until('the name of the aim point',()=>document.querySelector('.bend-tag b')?.textContent==='Tall fir'&&!document.querySelector('.aim-name'));
   await page.$eval('#save',b=>b.click());
   await page.$eval('#fav',b=>b.click());
   await page.reload({waitUntil:'load'});
@@ -71,6 +75,7 @@ async function visit(size,label){
   await until('the yards of the favorite hole',()=>/ yds$/.test(document.querySelector('#list .group+li span').textContent));
   if(new Set(files).size>1)throw Error(`${label}: one course needs one file, not ${[...new Set(files)]}`);
   await until('the saved plan to load again',()=>document.getElementById('save').textContent.includes('Saved'));
+  await until('the saved aim point',()=>document.getElementById('shots').textContent.includes('aim at Tall fir'));
   await until('the saved shot shape',()=>/\d+ yd (draw|fade)/.test(document.getElementById('shots').textContent));
   await until('the hole to finish loading',loaded);
   await page.evaluate(()=>localStorage.clear());
