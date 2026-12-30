@@ -1,4 +1,4 @@
-// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan and a favorite, a phone-sized screen, and signing in and out with a stand-in for Clerk, and what a guest, a free account and Pro can do in a trial run.
+// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan and a favorite, a phone-sized screen, and signing in and out with a stand-in for Clerk, what a guest, a free account and Pro can do in a trial run, and that work is not lost.
 import {createServer} from 'node:http';
 import {readFile,readdir} from 'node:fs/promises';
 import {extname,join,normalize,sep} from 'node:path';
@@ -169,11 +169,49 @@ async function tiers(){
   await page.close();
   console.log('✓ Limits');
 }
+// Things that keep a player's work and advice right: unsaved shots after a reload, Undo, the Back button, search, and shots no club reaches.
+async function safety(){
+ const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+ page.on('pageerror',e=>problems.push(`Safety: ${e.message}`));
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000},...a)}catch{throw Error(`Safety: timed out waiting for ${what}`)}};
+ const shots=()=>page.$eval('#shots',e=>e.textContent),press=s=>page.$eval(s,b=>b.click()),undo=()=>page.evaluate(()=>[...document.querySelectorAll('#toast button')].find(b=>b.textContent==='Undo').click());
+ const same=(what,text)=>until(what,t=>document.getElementById('shots').textContent===t,text),at=(what,hash)=>until(what,h=>location.hash===h&&document.getElementById('load').hidden,hash);
+ const id='druids-glen',on=n=>until(`hole ${n}`,k=>golfApp.at().key===k&&/plays like/.test(document.getElementById('shots').textContent),`${id}/0/${n}`);
+ await page.goto(base,{waitUntil:'load'});await until('the course list',()=>document.querySelectorAll('#list li').length>9);
+ const find=q=>page.evaluate(q=>{const e=document.getElementById('q');e.value=q;e.dispatchEvent(new Event('input'));return[...document.querySelectorAll('#list b')].map(b=>b.textContent)},q);
+ for(const[q,name]of[['druids',"Druid's Glen"],['Tam o\u2019Shanter',"Tam o'Shanter Golf & Country Club"],['snoqualmie ridge club','The Club at Snoqualmie Ridge']])if(!(await find(q)).includes(name))throw Error(`Safety: searching for "${q}" does not find ${name}`);
+ if((await find('zzz')).length)throw Error('Safety: a search for nonsense finds a course');
+ await find('druids');await page.$eval('#q',e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));await at('Enter to open the only course found','#'+id);
+ await page.evaluate(()=>document.querySelectorAll('#holes button')[1].click());await on(2);
+ await press('#next');await on(3);await page.evaluate(()=>history.back());await at('Back to go from a hole to its course','#'+id);
+ await page.evaluate(()=>history.back());await at('Back to go from a course to the county','#all');
+ await page.evaluate(h=>{location.hash=h},`#${id}-hole-2`);await on(2);
+ const cut=await page.evaluate(()=>[...document.querySelectorAll('.yds:not(.open)')].filter(e=>{const r=document.createRange();r.selectNodeContents(e.querySelector('.num'));return r.getBoundingClientRect().right>e.getBoundingClientRect().right-3}).map(e=>e.textContent));
+ if(cut.length)throw Error(`Safety: a shot card cuts off its text: ${cut}`);
+ const fresh=await shots();if(/past your/.test(fresh))throw Error('Safety: a drive the player can hit is marked as out of reach');
+ await page.$eval('.spot.drive',b=>{for(let i=0;i<20;i++)b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))});
+ await until('the warning that a drive is out of reach',()=>/yds past your Driver/.test(document.getElementById('shots').textContent)&&document.querySelector('.yds.near .over'));
+ await page.$eval('#plan-note',e=>{e.value='Miss left';e.dispatchEvent(new Event('input'))});const far=await shots();
+ await page.reload({waitUntil:'load'});await on(2);await same('unsaved shots after a reload',far);
+ if(await page.$eval('#plan-note',e=>e.value)!=='Miss left')throw Error('Safety: an unsaved note was lost in a reload');
+ await press('#reset');await same('the reset shots',fresh);await undo();await same('Undo to bring reset shots back',far);
+ await press('#clubs-2');await page.$eval('#yds-0',e=>{e.value=300;e.dispatchEvent(new Event('input'))});const long=await shots();
+ const driver=()=>page.$eval('#yds-0',e=>e.value);
+ await press('#bag-reset');if(await driver()!=='250')throw Error('Safety: Start over did not reset the clubs');await press('#bag-reset');if(await driver()!=='300')throw Error('Safety: Start over could not be undone');
+ await same('the shots from before starting over',long);await press('#bag-reset');await press('#bag-done');await until('the note about the clubs',()=>document.querySelector('#toast'));await undo();await same('the clubs back after closing the window',long);
+ await press('#save');await until('the plan to be saved',()=>document.getElementById('save').textContent.includes('Saved'));
+ await press('#unplan');await until('the plan to be deleted',()=>!Object.keys(JSON.parse(localStorage.getItem('plans'))).length&&document.getElementById('plan-note').value==='');
+ await undo();await until('Undo to bring a deleted plan back',()=>Object.keys(JSON.parse(localStorage.getItem('plans'))).length===1&&document.getElementById('plan-note').value==='Miss left'&&document.getElementById('save').textContent.includes('Saved'));await same('its shots',long);
+ await page.waitForFunction(()=>!localStorage.getItem('drafts'),{timeout:5000}).catch(()=>{throw Error('Safety: a saved plan is still kept as a draft')});
+ await page.evaluate(()=>localStorage.clear());await page.close();
+ console.log('✓ Safety');
+}
 try{
   await visit({width:1300,height:800},'Desktop');
   await visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone');
   await account();
   await tiers();
+  await safety();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();
 if(problems.length){console.error(problems.map(p=>`✗ ${p}`).join('\n'));process.exit(1)}

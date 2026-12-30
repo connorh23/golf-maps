@@ -116,9 +116,9 @@ const count=()=>{const k=Object.keys(readLocal()),n=t=>k.filter(x=>x.startsWith(
  return{plans,favorites,clubs,total:plans+favorites+clubs,text:names.length>1?names.slice(0,-1).join(', ')+' and '+names.at(-1):names[0]||''}};
 // Changes the account did not have after the last sync, whoever was signed in.
 const unsent=()=>{const L=readLocal(),B=json('synced')?.items||{};return[...new Set([...Object.keys(L),...Object.keys(B)])].filter(k=>!k.startsWith('set.')&&L[k]!==B[k]).length};
-const everything=()=>({plans:json('plans')||{},clubs:json('bag')||[],favorites:Object.entries(json('favorites')||{}).filter(([,f])=>f?.on).map(([k])=>k),settings:Object.fromEntries(SETTINGS.map(k=>[k,get(k)]).filter(([,v])=>v!==null))});
+const everything=()=>({plans:json('plans')||{},unsavedPlans:json('drafts')||{},clubs:json('bag')||[],favorites:Object.entries(json('favorites')||{}).filter(([,f])=>f?.on).map(([k])=>k),settings:Object.fromEntries(SETTINGS.map(k=>[k,get(k)]).filter(([,v])=>v!==null))});
 // Empties this browser. "synced" has to go too: with it, the next sign-in would take the empty browser for deleted plans and delete them from the account.
-const clear=()=>{user=null;clearTimeout(timer);for(const k of['bag','driver','plans','favorites','synced',...SETTINGS])localStorage.removeItem(k)};
+const clear=()=>{user=null;clearTimeout(timer);for(const k of['bag','driver','plans','drafts','favorites','synced',...SETTINGS])localStorage.removeItem(k)};
 const now=async()=>{clearTimeout(timer);if(busy)await new Promise(r=>addEventListener('account-synced',r,{once:true}));await sync()};
 window.accountSync={count,unsent,everything,clear,now,start(id,s){if(user===id)return;user=id;store=s;left='';sync()},stop(){user=null;clearTimeout(timer);say('')}};
 }

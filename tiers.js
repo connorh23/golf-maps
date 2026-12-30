@@ -165,7 +165,7 @@ function startTrial(){
  document.body.prepend(bar);document.body.classList.add('trying');pretend(mode);
 }
 
-const api=window.tiers={trying,on,check,stopSave,saved,holeOpened,account:null,
+const api=window.tiers={trying,on,check,stopSave,saved,holeOpened,say,account:null,
  get tier(){return tier},get terrain(){return isPro()},get clubs(){return isPro()},
  // t: guest, free or pro. person: the signed-in user, or null. Called whenever the account service has news.
  set(t,person){
