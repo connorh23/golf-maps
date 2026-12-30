@@ -5,6 +5,7 @@ Interactive maps of King County, WA golf courses. This is a static site with no 
 GitHub Pages publishes the root of `main`, so everything merged to `main` goes live.
 
 - `courses.json`: courses, holes and yardages
+- `tees.json`: each course's tees with length and rating, and where they sit on every hole
 - `geo/`, `topo/`: course shapes and contour data
 - `img/`, `scene/`: aerial photos and data for the rendered view
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
@@ -36,4 +37,4 @@ node .github/checks/browser.mjs   # set CHROME_PATH if Chrome isn't at /usr/bin/
 
 ## Data credits
 
-Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP lidar. Course data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), Overture Maps Foundation. Keep these credits visible on the map.
+Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP lidar. Course data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), Overture Maps Foundation. Tee names, lengths and ratings: [OpenGolfAPI](https://opengolfapi.org/attribution) (ODbL 1.0). Keep these credits visible on the map.
