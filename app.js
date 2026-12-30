@@ -39,15 +39,14 @@ function fit(points,bearing=0){
 }
 // A hole runs left to right on a wide map and bottom to top on a tall one, with the tee and green level.
 // A dogleg is tilted up to 20 degrees when that makes it lie flatter, so it can be shown larger.
-function fitHole(h){
- map.resize();
+function holeCamera(h,plan){
  const box=map.getContainer(),wide=box.clientWidth>box.clientHeight,base=bearingOf(h.line)-(wide?90:0);
  const pts=plan?.drive?[...h.fit,plan.drive]:h.fit;
  let best=null;
  for(let t=0;t<=20;t+=2.5)for(const b of[base+t,base-t]){const f=frame(pts,b),gain=wide?f.tall:f.across;if(!best||gain<best.gain*.93)best={gain,b}}
- fit(pts,best.b);
- holeView={...frame(pts,best.b),W:box.clientWidth,H:box.clientHeight};drawArt();
+ return{pts,...frame(pts,best.b),W:box.clientWidth,H:box.clientHeight};
 }
+function fitHole(h){map.resize();holeView=holeCamera(h,plan);fit(holeView.pts,holeView.bearing);drawArt()}
 let holeView=null;
 const bearingOf=l=>{const a=maplibregl.MercatorCoordinate.fromLngLat(l[0]),b=maplibregl.MercatorCoordinate.fromLngLat(l[l.length-1]);return Math.atan2(b.x-a.x,a.y-b.y)*180/Math.PI};
 
@@ -369,7 +368,7 @@ function decodeTopo(rows){
   return{type:'Feature',properties:{ft:r[0]},geometry:{type:'LineString',coordinates:c}}})};
 }
 const SLOPE=.06; // typical ground, in feet of rise per foot, until the hole's own has been measured
-let coarse=empty,dense=null,denseJob=0,slope=SLOPE,slopeKey='',zoomTimer=0;
+let coarse=empty,dense=null,lines=empty,mixed=false,denseJob=0,slope=SLOPE,slopeKey='',zoomTimer=0;
 const gapName=f=>f<1?`${f*12} in`:`${f} ft`;
 const perPx=()=>2*Math.PI*MY*Math.cos(map.getCenter().lat*RAD)*3/(512*2**map.getZoom()); // feet of ground per screen pixel
 const apart=s=>s/slope/perPx()/APART[topo.density]; // how far apart lines of spacing s are now, 1 being fully faded in
@@ -398,7 +397,7 @@ function drawGap(){
  if(!topo.on||!course){$('gap').textContent='';return}
  const has=dense?dense.step:1,seen=RANKS.filter(s=>s>=has&&apart(s)>=.7);$('gap').textContent='every '+gapName(Math.min(10,...seen));
 }
-function useCoarse(){denseJob++;if(dense){dense=null;map.getSource('topo').setData(coarse)}drawGap()}
+function useCoarse(){denseJob++;if(dense||mixed){dense=null;mixed=false;map.getSource('topo').setData(coarse)}drawGap()}
 // On a hole, work the lines out from the height grid for the ground in view and a margin around it, one zoom step finer than is showing yet.
 async function drawDense(){
  const ftpx=perPx(),mpp=ftpx*.3048006096;
@@ -407,20 +406,20 @@ async function drawDense(){
  const need=(ahead)=>RANKS.filter(s=>s>=1||apart(s)*ahead>=START_AT).pop();
  if(dense?.key===key&&dense.step<=need(1)&&dense.mpp/mpp<1.9&&dense.mpp/mpp>.5){ // still inside what was drawn?
   const b=dense.bearing*RAD,t=(br-dense.bearing)*RAD,c=Math.abs(Math.cos(t)),s=Math.abs(Math.sin(t)),dx=(at.lng-dense.at.lng)*Math.cos(at.lat*RAD)*111320,dy=(dense.at.lat-at.lat)*111195;
-  if(Math.abs(dx*Math.cos(b)+dy*Math.sin(b))+(w*c+h*s)/2<=dense.w/2+1&&Math.abs(-dx*Math.sin(b)+dy*Math.cos(b))+(w*s+h*c)/2<=dense.h/2+1){drawGap();return}}
+  if(Math.abs(dx*Math.cos(b)+dy*Math.sin(b))+(w*c+h*s)/2<=dense.w/2+1&&Math.abs(-dx*Math.sin(b)+dy*Math.cos(b))+(w*s+h*c)/2<=dense.h/2+1){if(mixed){mixed=false;map.getSource('topo').setData(lines)}drawGap();return}}
  const me=++denseJob,c=course;
  try{
   const s=await renderHole.load(c.id);if(me!==denseJob)return;
   nearHoles(c,s);
-  if(slopeKey!==key){const k=await steepOf(c,s);if(me!==denseJob)return;slopeKey=key;if(k!==slope){slope=k;drawTopo()}}
-  const v={lon:at.lng,lat:at.lat,bearing:br,w:w*1.5,h:h*1.5,cell:Math.max(.35,mpp*2.5),near:true},step=need(1.6),lines=await contourWork(c.id,s,{view:v,step});
+  if(slopeKey!==key){const k=await steepOf(c,s,hole);if(me!==denseJob)return;slopeKey=key;if(k!==slope){slope=k;drawTopo()}}
+  const v={lon:at.lng,lat:at.lat,bearing:br,w:w*1.5,h:h*1.5,cell:Math.max(.35,mpp*2.5),near:true},step=need(1.6),found=await contourWork(c.id,s,{view:v,step});
   if(me!==denseJob)return;
-  dense={key,step,at,bearing:br,w:v.w,h:v.h,mpp};map.getSource('topo').setData(lines);drawGap();
+  lines=found;mixed=false;dense={key,step,at,bearing:br,w:v.w,h:v.h,mpp};map.getSource('topo').setData(lines);drawGap();
  }catch(e){console.error(e);if(me===denseJob)useCoarse()}
 }
 // The middle steepness of the ground in play: a 70 m wide strip from tee to green, or the whole course when no hole is picked.
 // Flat holes get finer lines than hilly ones.
-async function steepOf(c,s){
+async function steepOf(c,s,hole){
  const[p,q]=hole?[hole.line[0],hole.green]:[[c.bbox[0],c.bbox[1]],[c.bbox[2],c.bbox[3]]],dx=(q[0]-p[0])*s.kx,dy=(q[1]-p[1])*s.ky,L=Math.hypot(dx,dy);
  const box=hole?{bearing:Math.atan2(dx,dy)/RAD-90,w:L,h:70,cell:2}:{bearing:0,w:Math.abs(dx),h:Math.abs(dy),cell:Math.max(2,L/300)};
  const r=await contourWork(c.id,s,{view:{lon:(p[0]+q[0])/2,lat:(p[1]+q[1])/2,...box,near:true}})/(box.cell/.3048006096);
@@ -435,7 +434,7 @@ function nearHoles(c,s){
  const d=g.getImageData(0,0,m.width,m.height).data;
  return s.near={k,w:m.width,h:m.height,d:Uint8Array.from({length:m.width*m.height},(_,i)=>d[i*4+3]>127?1:0)};
 }
-map.on('moveend',()=>{if(map.getSource('topo')){drawDense();drawDetail()}});
+map.on('moveend',()=>{if(map.getSource('topo')){drawDense();drawDetail();prepareSoon()}});
 map.on('zoom',e=>{if(!zoomTimer&&map.getSource('topo'))zoomTimer=setTimeout(()=>{zoomTimer=0;e.originalEvent?drawDense():drawGap()},150)}); // keep finer lines coming during a pinch or scroll
 const setTopo=t=>{Object.assign(topo,t);try{localStorage.setItem('contours',JSON.stringify({...topo,v:2}))}catch{}drawTopo();drawDense()};
 // Elevation labels are drawn as small pictures, since the page cannot load map fonts.
@@ -453,9 +452,61 @@ let art=true,features=[],artJob=0,artView=null;
 let relief=1.5,artMpp=0,detail=null,detailJob=0,reliefTimer=0;
 const readArt=()=>{try{art=localStorage.getItem('rendering')!=='0';const r=localStorage.getItem('relief');if(r!==null&&+r>=0&&+r<=3)relief=+r}catch{}};readArt();
 $('relief').value=relief;
-const dropLayer=id=>{if(map.getLayer(id)){map.removeLayer(id);map.removeSource(id)}};
+const dropLayer=id=>{if(id&&map.getLayer(id)){map.removeLayer(id);map.removeSource(id)}};
 function clearDetail(){detailJob++;detail=null;dropLayer('art-detail')}
-function clearArt(){artJob++;artView=null;clearDetail();dropLayer('art')}
+const drawn=()=>{if($('load').textContent==='Drawing the hole')status('')}; // leaves any other message up
+function clearArt(){drawn();artJob++;artView=null;clearDetail();dropLayer(artLayer);artLayer='';dropOld()}
+// The drawing on screen stays while the map moves to another hole, until that hole's own drawing covers it. Each drawing is a layer of its own, art-1, art-2 and so on.
+let artLayer='',oldArt=[],artCount=0;
+function dropOld(){for(const l of oldArt)dropLayer(l);oldArt=[]}
+function leaveArt(){artJob++;artView=null;clearDetail();dropOld();if(artLayer)oldArt=[artLayer];artLayer=''}
+function showArt(r,mpp){
+ clearDetail();if(artLayer)oldArt.push(artLayer);
+ const id=artLayer='art-'+(++artCount),gone=oldArt,fade=gone.length&&!still;oldArt=[];artMpp=mpp;
+ map.addSource(id,{type:'canvas',canvas:r.canvas,coordinates:r.corners,animate:false});
+ map.addLayer({id,type:'raster',source:id,paint:{'raster-fade-duration':0,'raster-opacity':fade?0:1,'raster-opacity-transition':{duration:220}}},'under-elev');
+ if(!fade){gone.forEach(dropLayer);return}
+ map.once('render',()=>{if(map.getLayer(id))map.setPaintProperty(id,'raster-opacity',1)});
+ oldArt=gone;const end=()=>{oldArt=oldArt.filter(l=>!gone.includes(l));gone.forEach(dropLayer)};
+ setTimeout(()=>map.isMoving()?map.once('moveend',end):end(),400);
+}
+// While a hole is on screen, the holes before and after it are drawn and their contour lines worked out, so that moving on shows them at once.
+// Each one is kept under its course, set and number, with the camera it was made for. Only the hole on screen and its neighbors are kept.
+const ahead=new Map();let aheadTimer=0;
+const holeKey=h=>[course.id,sub,h.n].join();
+const forView=(e,v,r)=>e&&e.v.W===v.W&&e.v.H===v.H&&e.relief===r&&Math.abs(e.v.zoom-v.zoom)<.2&&Math.abs((e.v.bearing-v.bearing+540)%360-180)<1&&yards([e.v.center.lng,e.v.center.lat],[v.center.lng,v.center.lat])<.04*Math.max(v.W,v.H)*mppOf(v)/.9144; // the drawings have ground to spare around the view
+const mppOf=v=>2*Math.PI*6378137*Math.cos(v.center.lat*RAD)/(512*2**v.zoom);
+function artOf(v,h,early){
+ const mpp=mppOf(v),w=v.W*mpp*1.3,H=v.H*mpp*1.3; // some spare on each side, for panning
+ const px=Math.min(Math.min(2,devicePixelRatio||1)*1.15/mpp,2700/Math.max(w,H));
+ const p=renderHole(course.id,{lon:v.center.lng,lat:v.center.lat,bearing:v.bearing,w,h:H,px,img:course.img,relief},features,h,early);p.catch(()=>{});return p;
+}
+function prepareSoon(){clearTimeout(aheadTimer);aheadTimer=setTimeout(prepare,250)}
+function prepare(){
+ const hs=course?.sets[sub]?.holes||[],n=hs.length,i=hs.indexOf(hole);
+ if(map.isMoving())return; // comes back when the map has stopped
+ const want=!n||!features.length||bending?[]:(hole?[hs[(i+1)%n],hs[(i+n-1)%n]]:[hs[0]]).filter((h,k,a)=>h!==hole&&a.indexOf(h)===k),keys=want.map(holeKey);
+ for(const[k,e]of ahead)if(!keys.includes(k)&&!(hole&&k===holeKey(hole))){e.art?.drop();ahead.delete(k)}
+ for(const h of want){
+  const k=holeKey(h),v=holeCamera(h,plans.get(course.id+'/'+sub+'/'+h.n)||freshPlan(h));let e=ahead.get(k);
+  if(!forView(e,v,relief)){e?.art?.drop();ahead.set(k,e={v,relief})}
+  if(art&&!e.art){const p=e.art=artOf(v,h,true);p.then(()=>{e.ready=true},()=>{if(e.art===p)e.art=null})}
+  if(topo.on&&e.density!==topo.density){e.density=topo.density;e.lines=null;linesAhead(h,e).catch(()=>{})}
+ }
+}
+async function linesAhead(h,e){
+ const c=course,v=e.v,key=[c.id,h.n,sub].join(),density=topo.density,mpp=mppOf(v),s=await renderHole.load(c.id);nearHoles(c,s);
+ const k=await steepOf(c,s,h),px=mpp/.3048006096;if(px>3.5)return;
+ const step=RANKS.filter(s=>s>=1||s/k/px/APART[density]*1.6>=START_AT).pop(),w=v.W*mpp*1.5,H=v.H*mpp*1.5;
+ const data=await contourWork(c.id,s,{view:{lon:v.center.lng,lat:v.center.lat,bearing:v.bearing,w,h:H,cell:Math.max(.35,mpp*2.5),near:true},step});
+ if(e.density===density)e.lines={slope:k,data,dense:{key,step,at:v.center,bearing:v.bearing,w,h:H,mpp}};
+}
+// Puts up the lines made ahead for the hole the map is about to move to. The ones on screen stay until it gets there.
+function useLines(h){
+ const e=ahead.get(holeKey(h));if(!topo.on||!e?.lines||e.density!==topo.density||!forView(e,holeView,e.relief))return;
+ denseJob++;const l=e.lines,before=dense?lines.features:[];lines=l.data;dense=l.dense;slope=l.slope;slopeKey=dense.key;drawTopo();
+ mixed=before.length>0;map.getSource('topo').setData(mixed?{type:'FeatureCollection',features:[...before,...lines.features]}:lines);
+}
 // Outlines are switched separately for the photo, the rendering (which shows the same shapes itself, so they start off) and the elevation colors.
 const outlined={course:true,photo:false,art:false,elev:false},surface=()=>!hole?'course':elev.on?'elev':art?'art':'photo';
 const SHAPES={fairway:['#cdea7a',1.6,.07],tee:['#d3bcff',1.5,.2],bunker:['#ffd58a',1.4,.2],green:['#4df0a4',2.2,.16]}; // line color, line width, fill strength
@@ -555,24 +606,20 @@ async function drawArt(){
  if(!hole||!art){clearArt();return}
  if(!features.length||!holeView)return; // drawn once the outlines arrive
  const v=holeView,key=[course.id,sub,hole.n,v.bearing,v.zoom,v.W,v.H,relief].join();if(key===artView)return;
- artView=key;const me=++artJob,h=hole;status('Drawing the hole');
+ artView=key;const me=++artJob,h=hole,k=holeKey(h);let e=ahead.get(k);
+ if(!forView(e,v,relief)||!e.art){e?.art?.drop();e={v,relief,density:e?.density,lines:e?.lines,art:artOf(v,h)};ahead.set(k,e)}
+ e.art.now();if(!e.ready)status('Drawing the hole');
  try{
-  const mpp=2*Math.PI*6378137*Math.cos(v.center.lat*RAD)/(512*2**v.zoom),w=v.W*mpp*1.3,H=v.H*mpp*1.3; // some spare on each side, for panning
-  const px=Math.min(Math.min(2,devicePixelRatio||1)*1.15/mpp,2700/Math.max(w,H));
-  await new Promise(r=>setTimeout(r,30));
-  const r=await renderHole(course.id,{lon:v.center.lng,lat:v.center.lat,bearing:v.bearing,w,h:H,px,img:course.img,relief},features,h);
+  const r=await e.art;e.ready=true;
   if(me!==artJob)return;
-  clearDetail();dropLayer('art');artMpp=mpp;
-  map.addSource('art',{type:'canvas',canvas:r.canvas,coordinates:r.corners,animate:false});
-  map.addLayer({id:'art',type:'raster',source:'art',paint:{'raster-fade-duration':0}},'under-elev');
-  status('');drawDetail();if(r.est>2&&!$('note').textContent)$('note').textContent='Some or all trees in this rendering are estimated from the satellite photo, because no tree height survey covers them.';
- }catch(e){console.error(e);if(me===artJob){artView=null;status('The rendering did not load. Turn it off and on to try again.')}}
+  showArt(r,mppOf(v));drawn();if(!map.isMoving())drawDetail();prepareSoon();if(r.est>2&&!$('note').textContent)$('note').textContent='Some or all trees in this rendering are estimated from the satellite photo, because no tree height survey covers them.';
+ }catch(e){console.error(e);if(me===artJob){artView=null;ahead.delete(k);status('The rendering did not load. Turn it off and on to try again.')}}
 }
 
 // Zoomed well in, draw the part in view again at full sharpness on top.
 async function drawDetail(){
  const mpp=perPx()*.3048006096;
- if(!art||!hole||!map.getLayer('art')||mpp>artMpp*.62){if(detail)clearDetail();return}
+ if(!art||!hole||!artLayer||mpp>artMpp*.62){if(detail)clearDetail();return}
  const box=map.getContainer(),at=map.getCenter(),br=map.getBearing(),w=box.clientWidth*mpp,h=box.clientHeight*mpp;
  if(detail&&detail.relief===relief&&Math.abs(detail.br-br)<1&&mpp/detail.mpp>.6&&mpp/detail.mpp<1.6){
   const b=br*RAD,dx=(at.lng-detail.at.lng)*Math.cos(at.lat*RAD)*111320,dy=(detail.at.lat-at.lat)*111195;
@@ -581,7 +628,7 @@ async function drawDetail(){
  try{
   await new Promise(r=>setTimeout(r,60));if(me!==detailJob)return;
   const r=await renderHole(course.id,{lon:at.lng,lat:at.lat,bearing:br,w:W,h:H,px,img:course.img,relief},features,hole);
-  if(me!==detailJob||!map.getLayer('art'))return;
+  if(me!==detailJob||!artLayer)return;
   dropLayer('art-detail');detail={at,br,mpp,w:W,h:H,relief};
   map.addSource('art-detail',{type:'canvas',canvas:r.canvas,coordinates:r.corners,animate:false});
   map.addLayer({id:'art-detail',type:'raster',source:'art-detail',paint:{'raster-fade-duration':0}},'under-elev');
@@ -648,8 +695,8 @@ function drawHoles(){
 }
 function pick(h,quiet){
  hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
- holeView=null;slope=SLOPE;slopeKey='';clearArt();drawBar();drawHoles();drawPlan();drawTopo();
- if(h)fitHole(h);
+ holeView=null;slope=SLOPE;slopeKey='';h&&art?leaveArt():clearArt();drawBar();drawHoles();drawPlan();drawTopo();
+ if(h){fitHole(h);useLines(h)}
  else{drawArt();const s=course.sets[sub];fit(course.sets.length>1?s.holes.flatMap(x=>x.fit):corners(course.bbox))}
  if(!quiet)setHash();
 }
@@ -662,7 +709,7 @@ async function go(id,k=0,n){
  drawer(false);
  const c=courses.find(c=>c.id===id)||null,changed=!ready||c!==course;ready=true;
  course=c;sub=c&&c.sets[k]?k:0;hole=null;
- if(changed){fairways=[];features=[];drawList();drawPins();map.getSource('geo').setData(empty);coarse=empty;dense=null;slope=SLOPE;slopeKey='';denseJob++;map.getSource('topo').setData(empty);
+ if(changed){clearArt();for(const e of ahead.values())e.art?.drop();ahead.clear();fairways=[];features=[];drawList();drawPins();map.getSource('geo').setData(empty);coarse=empty;dense=null;slope=SLOPE;slopeKey='';denseJob++;map.getSource('topo').setData(empty);
   for(const p of['photo','wide'])if(map.getLayer(p)){map.removeLayer(p);map.removeSource(p)}}
  if(!c){sheet(false);if(!sideChoice)fold(false);drawBar();drawHoles();drawPlan();drawTopo();clearArt();drawArt();fit(corners(county));setHash();return}
  pick(c.sets[sub]?.holes.find(h=>String(h.n)===String(n))||null);

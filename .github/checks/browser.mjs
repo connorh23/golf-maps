@@ -61,6 +61,8 @@ async function visit(size,label){
   await until('the hole to finish loading',loaded);
   await page.evaluate(()=>localStorage.clear());
   await until('the rendered view',()=>document.getElementById('art').getAttribute('aria-pressed')==='true'&&document.getElementById('load').hidden);
+  await page.$eval('#next',b=>b.click());
+  await until('the next hole in the rendered view',h=>location.hash===h&&document.getElementById('load').hidden,`#${course.id}-hole-${course.sets.find(s=>s.holes.length>=9).holes[1].n}`);
   await page.$eval('#photo',b=>b.click());
   await until('the satellite view alone',()=>document.getElementById('art').getAttribute('aria-pressed')==='false'&&document.getElementById('load').hidden);
   await page.close();

@@ -4,14 +4,22 @@
 // Each hole gets its own light direction (see pickLight), always from the upper half of the screen, so rises never look like hollows.
 // scene/<id>.png holds ground height (red*256+green, in centimetres) on a 1 m grid. scene/<id>.json holds trees
 // [dx, dy, height m, ...], water, ways and buildings; positions are half metres east and south of (w, n), trees each relative to the last.
-window.renderHole=(()=>{
-const cv=(w,h)=>Object.assign(document.createElement('canvas'),{width:Math.max(1,Math.round(w)),height:Math.max(1,Math.round(h))});
+// The drawing takes up to a second or two, so it runs in a worker, off the page's own thread, and the map keeps moving smoothly. This file is both the page script and the worker's code.
+{
+const PAGE=typeof document!=='undefined';
+const drawHole=(()=>{
+const cv=(w,h)=>{w=Math.max(1,Math.round(w));h=Math.max(1,Math.round(h));return PAGE?Object.assign(document.createElement('canvas'),{width:w,height:h}):new OffscreenCanvas(w,h)};
 const rnd=i=>{const s=Math.sin(i*127.1+311.7)*43758.5453;return s-Math.floor(s)};
 const mix=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const cache={id:null};
 
-async function load(id){
- if(cache.id===id)return cache.scene;
+let loading={};
+function load(id){
+ if(cache.id===id)return Promise.resolve(cache.scene);
+ if(loading.id===id)return loading.p;
+ const p=read(id),me=loading={id,p};p.catch(()=>{}).then(()=>{if(loading===me)loading={}});return p;
+}
+async function read(id){
  const get=async p=>{const r=await fetch(p);if(!r.ok)throw Error(p);return r};
  const[s,blob]=await Promise.all([get(`scene/${id}.json`).then(r=>r.json()),get(`scene/${id}.png`).then(r=>r.blob())]);
  const bmp=await createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'}).catch(()=>createImageBitmap(blob));
@@ -238,5 +246,46 @@ async function render(id,view,features,hole){
  return{canvas:out,corners:[back(0,0),back(w,0),back(w,h),back(0,h)],est:s.est,sun:Math.round(sun*180/Math.PI)};
 }
 render.load=load;
+render.keep=(id,scene,bmp)=>{cache.id=id;cache.scene=scene;photos.id=id;photos.bmp=bmp}; // the worker is handed the files by the page
 return render;
 })();
+if(!PAGE){
+ onmessage=async({data:q})=>{try{
+  if(q.scene)drawHole.keep(q.id,q.scene,await createImageBitmap(q.photo));if(q.features)self.shapes=q.features;
+  const r=await drawHole(q.id,q.view,self.shapes,q.hole),bitmap=r.canvas.transferToImageBitmap();postMessage({n:q.n,r:{bitmap,corners:r.corners,est:r.est,sun:r.sun}},[bitmap]);
+ }catch(e){postMessage({n:q.n,e:String(e)})}};
+}else{
+ // renderHole(id, view, features, hole, ahead) -> the picture. Drawings are made one at a time; those made ahead of time wait until nothing else is left to draw.
+ // The promise has now(), to stop it waiting, and drop(), to give up on it if it has not started. Without a worker, nothing is drawn ahead, because that would freeze the map.
+ let worker,n=0,busy=null,sentId=null,sentShapes=null;const line=[],src=document.currentScript.src;
+ const start=async()=>{
+  if(typeof OffscreenCanvas==='undefined'||!new OffscreenCanvas(1,1).getContext('2d'))return null;
+  const t=await(await fetch(src)).text(),w=new Worker(URL.createObjectURL(new Blob([t],{type:'text/javascript'})));
+  w.onmessage=({data:m})=>{if(busy?.n!==m.n)return;m.e?busy.no(Error(m.e)):busy.ok(m.r)};
+  w.onerror=e=>{e.preventDefault();worker=Promise.resolve(null);w.terminate();busy?.no(Error('drawing worker stopped'))};return w};
+ const inWorker=async(w,j)=>{
+  const m={n:j.n,id:j.id,view:j.view,hole:j.hole};
+  if(sentId!==j.id){const[s,photo]=await Promise.all([drawHole.load(j.id),fetch(`img/${j.id}.jpg`).then(r=>{if(!r.ok)throw Error('photo');return r.blob()})]),{trend,zs,near,...scene}=s;m.scene=scene;m.photo=photo}
+  if(sentShapes!==j.features)m.features=j.features;
+  const r=await new Promise((ok,no)=>{busy.ok=ok;busy.no=no;w.postMessage(m)});sentId=j.id;sentShapes=j.features;
+  const c=document.createElement('canvas');c.width=r.bitmap.width;c.height=r.bitmap.height;const g=c.getContext('bitmaprenderer');
+  if(g)g.transferFromImageBitmap(r.bitmap);else{c.getContext('2d').drawImage(r.bitmap,0,0);r.bitmap.close()}
+  return{canvas:c,corners:r.corners,est:r.est,sun:r.sun}};
+ const next=async()=>{
+  if(busy||!line.length)return;
+  const i=line.findIndex(j=>!j.ahead),j=busy=line.splice(Math.max(0,i),1)[0];
+  try{
+   const w=await(worker||=start().catch(()=>null));let r=null;
+   if(w)try{r=await inWorker(w,j)}catch(e){console.warn(e);sentId=sentShapes=null;if(j.ahead)throw e}
+   else if(j.ahead)throw Error('no worker');
+   j.done(r||await drawHole(j.id,j.view,j.features,j.hole));
+  }catch(e){j.fail(e)}
+  busy=null;next();
+ };
+ window.renderHole=(id,view,features,hole,ahead=false)=>{
+  const j={n:++n,id,view,features,hole,ahead},p=new Promise((ok,no)=>{j.done=ok;j.fail=no});
+  p.now=()=>{j.ahead=false};p.drop=()=>{const i=line.indexOf(j);if(i>=0){line.splice(i,1);j.fail(Error('dropped'))}};
+  line.push(j);next();return p};
+ renderHole.load=drawHole.load;
+}
+}
