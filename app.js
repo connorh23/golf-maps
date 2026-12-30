@@ -205,15 +205,15 @@ function placePoints(){
   if(!m){
    const b=el('button',{className:'spot'},el('i',{textContent:tee?hole.n:''}));let was=null;
    m=new maplibregl.Marker({element:b,draggable:true}).setLngLat(where()).addTo(map);movers.set(t,m);
-   if(!tee){let dragged=false;b.title='Drag to move, click for dispersion rings';b.addEventListener('pointerdown',()=>dragged=false);m.on('drag',()=>dragged=true);b.onclick=()=>{if(!dragged)aim(aimed===t?null:t)}}
-   const moved=()=>{const p=m.getLngLat(),at=[p.lng,p.lat];if(tee)plan.tee=at;else{aimed=t;movePoint(t,at,was||=moveStart(t))}
+   if(!tee)b.title='Drag to move';
+   const moved=()=>{const p=m.getLngLat(),at=[p.lng,p.lat];if(tee)plan.tee=at;else{clearTimeout(ringTimer);aimed=t;movePoint(t,at,was||=moveStart(t))}
     plan.moved=true;plans.set(key,plan);measure();if(!tee)showArcs(starts()[plan.pts.indexOf(t)],at)};
-   m.on('drag',moved);m.on('dragend',()=>{was=null;hideArcs(2500);if(tee)stopPlacing()});
+   m.on('drag',moved);m.on('dragend',()=>{was=null;aim(null);hideArcs(2500);if(tee)stopPlacing()});
    b.onkeydown=e=>{const d={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(!d)return;
-    e.preventDefault();e.stopPropagation();const p=map.project(m.getLngLat());m.setLngLat(map.unproject([p.x+d[0]*4,p.y+d[1]*4]));moved();was=null;hideArcs(2500);if(tee)stopPlacing()};
+    e.preventDefault();e.stopPropagation();const p=map.project(m.getLngLat());m.setLngLat(map.unproject([p.x+d[0]*4,p.y+d[1]*4]));moved();was=null;ringTimer=setTimeout(()=>aim(null),1200);hideArcs(2500);if(tee)stopPlacing()};
   }
   const b=m.getElement(),last=i===all.length-1;for(const[c,on]of[['tee',tee],['drive',!tee&&!last],['green',last]])b.classList.toggle(c,on);
-  b.setAttribute('aria-label',(tee?'Start':pointName(i-1))+'. Drag it, or use the arrow keys, to move it.'+(tee?'':' Press it to select it and show its dispersion rings.'));
+  b.setAttribute('aria-label',(tee?'Start':pointName(i-1))+'. Drag it, or use the arrow keys, to move it.');
  });
 }
 // While an aim point moves: arcs from where the shot starts, for the suggested club and for one club longer and shorter.
@@ -376,18 +376,17 @@ function savePlan(){
 }
 function dropPlan(){const key=planKey();if(keepSaved(m=>m.delete(key))){plan.moved=true;plans.set(key,plan);showPlanned();drawSave()}} // the points stay on the map until reset, so saving again undoes this
 addEventListener('storage',e=>{if(e.key!=='plans'||!courses.length)return;readSaved();showPlanned();if(hole&&!plan?.moved)drawPlan()});
-// Dispersion rings around a point a shot is aimed at: 10, 20 and 30 yards, or 10, 20, 30 and 60 feet when the shot is going into a green. The point being moved, or picked with a press, shows its rings until
-// it is let go by pressing the map elsewhere. With the switch in Layers on, every aim point keeps its rings.
+// Dispersion rings around a point a shot is aimed at: 10, 20 and 30 yards, or 10, 20, 30 and 60 feet when the shot is going into a green. A point shows its rings while it is
+// being moved. With the switch in Layers on, every aim point keeps its rings.
 const YARD_RINGS=[10,20,30].map(n=>({n,yds:n,unit:'yds'})),FOOT_RINGS=[10,20,30,60].map(n=>({n,yds:n/3,unit:'ft'}));
 const intoGreen=p=>yards(p,hole.green)<30||features.some(f=>f.properties.k==='green'&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(g=>inside(p,g)));
 const ringsAt=p=>intoGreen(p)?FOOT_RINGS:YARD_RINGS;
-let ringTags=[],keepRings=false,aimed=null;
+let ringTags=[],keepRings=false,aimed=null,ringTimer=0;
 const readRings=()=>{try{const r=JSON.parse(localStorage.getItem('rings'));keepRings=r===true||!!(r?.drive&&r?.green)}catch{}};readRings();
 const ringed=()=>plan?plan.pts.filter(t=>keepRings||aimed===t):[];
-function aim(t){aimed=t;drawRings();placeTags()}
+function aim(t){if(aimed===t)return;aimed=t;drawRings();placeTags()}
 function drawRings(){
  const on=ringed();$('rings').hidden=$('plays').hidden=!hole;$('plays').setAttribute('aria-pressed',playsLike);$('rings').setAttribute('aria-pressed',keepRings);
- for(const[t,m]of movers)if(t!=='tee')m.getElement().setAttribute('aria-pressed',aimed===t);
  map.getSource('rings').setData({type:'FeatureCollection',features:on.flatMap(({at:p})=>ringsAt(p).map(({n,yds,unit})=>{const r=yds/MY/RAD;
   return{type:'Feature',properties:{n,unit},geometry:{type:'Polygon',coordinates:[Array.from({length:73},(_,i)=>{const t=i%72*Math.PI/36;return[p[0]+Math.cos(t)*r/kx(p),p[1]+Math.sin(t)*r]})]}}}))});
  const n=on.reduce((n,t)=>n+ringsAt(t.at).length,0);
@@ -566,7 +565,7 @@ const forView=(e,v,r)=>e&&e.v.W===v.W&&e.v.H===v.H&&e.relief===r&&Math.abs(e.v.z
 const mppOf=v=>2*Math.PI*6378137*Math.cos(v.center.lat*RAD)/(512*2**v.zoom);
 function artOf(v,h,early){
  const mpp=mppOf(v),w=v.W*mpp*1.3,H=v.H*mpp*1.3; // some spare on each side, for panning
- const px=Math.min(Math.min(2,devicePixelRatio||1)*1.15/mpp,2700/Math.max(w,H));
+ const px=Math.min(Math.min(2,Math.max(1.35,devicePixelRatio||1))*1.2/mpp,3000/Math.max(w,H));
  const p=renderHole(course.id,{lon:v.center.lng,lat:v.center.lat,bearing:v.bearing,w,h:H,px,img:course.img,relief},features,h,early);p.catch(()=>{});return p;
 }
 function prepareSoon(){clearTimeout(aheadTimer);aheadTimer=setTimeout(prepare,250)}
@@ -877,7 +876,7 @@ addEventListener('pointerdown',e=>{if(phone.matches&&!e.target.closest('#tools')
 $('menu').onclick=()=>{phone.matches?drawer(true):fold(false,true);if(!phone.matches)$('q').focus()};
 $('fold').onclick=()=>{phone.matches?drawer(false):fold(true,true);$('menu').focus()};
 $('shade').onclick=()=>drawer(false);
-addEventListener('keydown',e=>{if(e.key==='Escape'){if(aimed)aim(null);drawer(false);layersPanel(false);if(hole)sheet(false)}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){drawer(false);layersPanel(false);if(hole)sheet(false)}});
 function drawBag(){
  drawHand();
  $('bag-list').replaceChildren(...bag.map((c,i)=>{
@@ -909,11 +908,10 @@ $('density').onchange=()=>setTopo({density:$('density').value});
 $('strength').oninput=()=>setTopo({strength:+$('strength').value});
 $('colors').replaceChildren(...Object.entries(COLORS).map(([c,n])=>{const b=el('button',{className:'dot',title:n,onclick:()=>setTopo({color:c})});b.dataset.c=c;b.style.setProperty('--c',c);b.setAttribute('aria-label',n);return b}));
 $('lines').onclick=()=>{outlined[surface()]=!outlined[surface()];drawOutlines()};
-$('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aim(null)};
+$('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aimed=null;drawRings();placeTags()};
 $('tee').onchange=e=>pickTee(e.target.value);
 addEventListener('keydown',e=>{if(e.key==='Escape')stopPlacing()});
-map.on('click',e=>{if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
- if(aimed&&!e.originalEvent.target.closest('.spot'))aim(null)});
+map.on('click',e=>{if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}});
 $('plays').onclick=()=>{playsLike=!playsLike;try{localStorage.setItem('playsLike',playsLike)}catch{}hideArcs();if(plan)measure()};
 $('elev').onclick=()=>setElev({on:!elev.on});
 $('elev-opacity').oninput=()=>setElev({opacity:+$('elev-opacity').value});
