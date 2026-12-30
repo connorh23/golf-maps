@@ -6,7 +6,7 @@ const CLERK_KEY='pk_test_Y29ycmVjdC1odW1wYmFjay00NTE1LmNsZXJrLmFjY291bnRzLmRldiQ
 (async()=>{
  if(!CLERK_KEY||tiers.trying)return;
  const row=document.getElementById('account'),signIn=document.getElementById('sign-in'),user=document.getElementById('user');
- const appearance={variables:{colorPrimary:'var(--pick)',colorPrimaryForeground:'var(--onpick)',colorBackground:'var(--bg)',colorForeground:'var(--ink)',colorMutedForeground:'var(--soft)',colorNeutral:'var(--ink)',colorInput:'var(--bg)',colorInputForeground:'var(--ink)',fontFamily:'Barlow,system-ui,sans-serif',borderRadius:'8px'}};
+ const appearance={variables:{colorPrimary:'var(--pick)',colorPrimaryForeground:'var(--onpick)',colorBackground:'var(--bg)',colorForeground:'var(--ink)',colorMutedForeground:'var(--soft)',colorNeutral:'var(--ink)',colorInput:'var(--bg)',colorInputForeground:'var(--ink)',fontFamily:'Archivo,system-ui,sans-serif',borderRadius:'2px'}};
  try{
   const host=atob(CLERK_KEY.split('_')[2]).replace(/\$$/,''); // the key holds the address of this app's Clerk server
   const load=(path,key)=>new Promise((done,fail)=>{const s=document.createElement('script');s.src=`https://${host}/npm/@clerk/${path}`;s.crossOrigin='anonymous';if(key)s.dataset.clerkPublishableKey=key;s.onload=done;s.onerror=()=>fail(Error(`${s.src} did not load`));document.head.append(s)});

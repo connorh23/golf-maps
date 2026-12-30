@@ -2,29 +2,38 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Course Viewer App</title>
-<meta name="claude:search" content="An interactive satellite map of the golf courses in King County, Washington. Pick a course in the collapsible sidebar, then pick a hole from the slim bar at the bottom, and the map zooms to show that whole course or hole. A Tees menu for each course lists its tees with length, course rating and slope, and sets where every hole starts; a start can also be placed by hand. On a hole, plan shots by dragging start, driver and green points; the yards between them update live. Save a course plan for each hole, with its shot points and a note, and it loads again with the hole. A Clubs list holds 13 clubs and their distances; each shot has a small card with its club and distance that opens into a scorecard when pressed (a switch keeps the cards open), showing its distance, elevation change, a plays like distance adjusted for elevation (can be turned off) and closest club, and arcs show club distances while a point moves. Drag a shot line sideways to plan a draw or fade, with the aim line and flight curve drawn. Dispersion rings show around a target point while it moves, in yards, or in feet for shots into a green. A Layers menu holds the map options: Rendering swaps the photo for a computer-drawn, satellite-style view of the hole with adjustable terrain relief. Elevation colors the hole in classic map colors, from green (low) through yellow and brown to white (high), with an opacity slider. Contour lines show the elevation, with on/off, low/medium/high density, strength and color controls, and finer lines fade in as you zoom in. Full-screen aerial photos with a white course list and a scorecard-style hole picker. Also known as a golf course atlas, course guide or hole viewer.">
+<title>Dogleg: King County golf maps</title>
+<meta name="description" content="See the whole hole before you hit it. Satellite maps, slopes and shot planning for golf courses in King County, Washington.">
+<meta name="theme-color" content="#00805a">
+<link rel="icon" href="brand/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="brand/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Dogleg">
+<meta property="og:title" content="Dogleg: King County golf maps">
+<meta property="og:description" content="See the whole hole before you hit it.">
+<meta property="og:image" content="https://connorh23.github.io/golf-maps/brand/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="claude:search" content="Dogleg, an interactive satellite map of the golf courses in King County, Washington. Pick a course in the collapsible sidebar, then pick a hole from the slim bar at the bottom, and the map zooms to show that whole course or hole. A Tees menu for each course lists its tees with length, course rating and slope, and sets where every hole starts; a start can also be placed by hand. On a hole, plan shots by dragging start, driver and green points; the yards between them update live. Save a course plan for each hole, with its shot points and a note, and it loads again with the hole. A Clubs list holds 13 clubs and their distances; each shot has a small card with its club and distance that opens into a scorecard when pressed (a switch keeps the cards open), showing its distance, elevation change, a plays like distance adjusted for elevation (can be turned off) and closest club, and arcs show club distances while a point moves. Drag a shot line sideways to plan a draw or fade, with the aim line and flight curve drawn. Dispersion rings show around a target point while it moves, in yards, or in feet for shots into a green. A Layers menu holds the map options: Rendering swaps the photo for a computer-drawn, satellite-style view of the hole with adjustable terrain relief. Elevation colors the hole in classic map colors, from green (low) through yellow and brown to white (high), with an opacity slider. Contour lines show the elevation, with on/off, low/medium/high density, strength and color controls, and finer lines fade in as you zoom in. Full-screen aerial photos with a white course list and a scorecard-style hole picker. Also known as a golf course atlas, course guide or hole viewer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="tiers.css">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10201a);--ink:light-dark(#10261d,#eef4ee);--soft:light-dark(#52655c,#a5b8ad);--line:light-dark(#d9e1db,#2a3f35);--pick:light-dark(#134a35,#d8f05a);--onpick:light-dark(#ffffff,#10201a);--hover:light-dark(#eef4ec,#1a3027);--head:#134a35;--flag:#e23b2e}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a251c);--ink:light-dark(#06231a,#f4f8f5);--soft:light-dark(#4b6158,#a5b8ad);--line:light-dark(#cfddd5,#26443a);--pick:light-dark(#00805a,#3fbf7f);--onpick:light-dark(#ffffff,#06231a);--hover:light-dark(#eaf3ee,#14352a);--head:#00805a;--flag:#de7348}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;overflow:hidden}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--flag);outline-offset:2px}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 #app{display:grid;grid-template-columns:272px minmax(0,1fr);height:100%}.folded #app{grid-template-columns:0 minmax(0,1fr)}.folded #side{visibility:hidden}
 #side{display:flex;flex-direction:column;width:272px;height:100%;min-height:0;background:var(--bg);z-index:5}
-#side header{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:4px 0;background:var(--head);color:#fff;padding:6px 4px 12px 14px}
-h1,h2,.num{font-family:"Barlow Semi Condensed",Barlow,system-ui,sans-serif}
-h1{font-size:21px;line-height:1.1;font-weight:700;margin:0}
-.ico{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:8px;background:none}
-#q{grid-column:1/-1;width:calc(100% - 10px);height:40px;border:0;border-radius:6px;padding:0 12px;background:#fff;color:#10261d;font-size:16px}
+#side header{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:8px 0;background:var(--head);color:#fff;padding:12px 4px 12px 14px}
+h1,h2,.num{font-family:Archivo,system-ui,sans-serif;font-stretch:semi-condensed}
+h1{margin:0;color:#fff}h1 img{display:block}h1 span{display:block;margin-top:6px;font-size:15px;line-height:1.2;font-weight:600;font-stretch:normal}#side header :focus-visible{outline-color:#fff}
+.ico{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:2px;background:none}
+#q{grid-column:1/-1;width:calc(100% - 10px);height:40px;border:0;border-radius:2px;padding:0 12px;background:#fff;color:#06231a;font-size:16px}
 #q::placeholder{color:#52655c}
 #list{list-style:none;margin:0;padding:6px 0;overflow-y:auto;flex:1;min-height:0}
 #list button{display:block;width:100%;min-height:44px;text-align:left;background:none;border:0;padding:5px 14px;line-height:1.25}
@@ -34,76 +43,76 @@ h1{font-size:21px;line-height:1.1;font-weight:700;margin:0}
 #list button[aria-current=true]{background:var(--pick);color:var(--onpick)}
 #list button[aria-current=true] span{color:inherit;opacity:.85}
 #account{padding:8px 14px;border-top:1px solid var(--line)}#account[hidden],#account [hidden]{display:none}#sign-in{width:100%}#sync-note{margin:4px 0 0;font-size:14px;line-height:1.35;color:var(--soft)}#sync-note:empty{display:none}#user{display:flex;align-items:center;min-height:44px}
-#list li{position:relative}#list .star{position:absolute;right:4px;top:50%;translate:0 -50%;display:grid;place-items:center;width:44px;height:44px;min-height:0;padding:0;border-radius:8px;color:var(--soft)}#list li:has(.star)>button:first-child{padding-right:50px}#list [aria-current=true]+.star{color:var(--onpick)}#list [aria-current=true]+.star:hover{background:none}.star[aria-pressed=true] svg,#fav[aria-pressed=true] svg{fill:#f2b632;stroke:#a87400}
+#list li{position:relative}#list .star{position:absolute;right:4px;top:50%;translate:0 -50%;display:grid;place-items:center;width:44px;height:44px;min-height:0;padding:0;border-radius:2px;color:var(--soft)}#list li:has(.star)>button:first-child{padding-right:50px}#list [aria-current=true]+.star{color:var(--onpick)}#list [aria-current=true]+.star:hover{background:none}.star[aria-pressed=true] svg,#fav[aria-pressed=true] svg{fill:#f2b632;stroke:#a87400}
 #list .group{padding:10px 14px 2px;font-size:14px;font-weight:600;color:var(--soft)}#fav{display:flex;align-items:center;gap:5px;margin-left:auto;text-decoration:none}#fav:hover{text-decoration:underline}#holes .fav::before{content:"";position:absolute;top:4px;left:4px;width:12px;height:12px;background:#f2b632;clip-path:polygon(50% 0,64% 34%,100% 37%,72% 60%,81% 96%,50% 76%,19% 96%,28% 60%,0 37%,36% 34%)}
 #none{padding:16px;color:var(--soft)}
 #main{position:relative;height:100%;min-height:0;min-width:0}
 #map{position:absolute!important;inset:0;isolation:isolate;background:#24392c}
 .float,#panel,#bar,#card{background:var(--bg);color:var(--ink);box-shadow:0 1px 6px #0007}
-.float{display:flex;align-items:center;gap:8px;height:44px;padding:0 13px 0 11px;border:0;border-radius:10px;font-weight:600;font-size:15px}.float:hover,.ico:hover,#pick:hover,#clubs:hover{background:var(--hover)}#side .ico:hover{background:#ffffff2b}
+.float{display:flex;align-items:center;gap:8px;height:44px;padding:0 13px 0 11px;border:0;border-radius:3px;font-weight:600;font-size:15px}.float:hover,.ico:hover,#pick:hover,#clubs:hover{background:var(--hover)}#side .ico:hover{background:#ffffff2b}
 #menu{display:none;position:absolute;top:10px;left:10px;z-index:3;max-width:calc(100% - 124px)}.folded #menu{display:flex}#menu-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dock{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;width:min(520px,calc(100% - 16px));display:grid;gap:6px;justify-items:center}#dock[hidden]{display:none}
-#bar{display:flex;align-items:center;height:48px;padding:2px;border-radius:12px;max-width:100%}
-#pick{height:44px;min-width:150px;border:0;border-radius:8px;background:none;padding:0 12px;line-height:1.15;overflow:hidden}#pick b,#pick span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pick b{font:700 17px/1.15 "Barlow Semi Condensed",Barlow,sans-serif}#pick b::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 1px 8px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(-45deg) translate(-2px,1px)}.sheet #pick b::after{transform:rotate(135deg) translate(3px,0)}#pick span{font-size:13.5px;color:var(--soft)}
-#clubs{height:44px;border:0;border-left:1px solid var(--line);border-radius:0 10px 10px 0;background:none;padding:0 14px;font-weight:600;font-size:15px}#bar [hidden]{display:none}
-#save{height:44px;margin-left:4px;border:0;border-radius:10px;background:var(--pick);color:var(--onpick);padding:0 14px;font-weight:600;font-size:15px;white-space:nowrap}#save.done{background:none;color:var(--ink)}#save.done:hover{background:var(--hover)}
-#memo{border:0;border-radius:10px;background:var(--bg);color:var(--ink);box-shadow:0 1px 6px #0007;padding:7px 12px;max-width:100%;font-size:14.5px;line-height:1.3;text-align:left;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}#memo[hidden],.sheet #memo{display:none}
-#plan{margin-top:10px}#plan[hidden]{display:none}#plan label{font-weight:600;font-size:15px}#plan-note{display:block;width:100%;margin-top:4px;border:1px solid var(--soft);border-radius:7px;background:var(--bg);color:inherit;font:inherit;font-size:16px;line-height:1.35;padding:7px 9px;resize:vertical}#plan-foot{display:flex;justify-content:flex-end;gap:12px}#clubs-2{display:none}
+#bar{display:flex;align-items:center;height:48px;padding:2px;border-radius:3px;max-width:100%}
+#pick{height:44px;min-width:150px;border:0;border-radius:2px;background:none;padding:0 12px;line-height:1.15;overflow:hidden}#pick b,#pick span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pick b{font:700 semi-condensed 17px/1.15 Archivo,sans-serif}#pick b::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 1px 8px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(-45deg) translate(-2px,1px)}.sheet #pick b::after{transform:rotate(135deg) translate(3px,0)}#pick span{font-size:13.5px;color:var(--soft)}
+#clubs{height:44px;border:0;border-left:1px solid var(--line);border-radius:0 2px 2px 0;background:none;padding:0 14px;font-weight:600;font-size:15px}#bar [hidden]{display:none}
+#save{height:44px;margin-left:4px;border:0;border-radius:3px;background:var(--pick);color:var(--onpick);padding:0 14px;font-weight:600;font-size:15px;white-space:nowrap}#save.done{background:none;color:var(--ink)}#save.done:hover{background:var(--hover)}
+#memo{border:0;border-radius:3px;background:var(--bg);color:var(--ink);box-shadow:0 1px 6px #0007;padding:7px 12px;max-width:100%;font-size:14.5px;line-height:1.3;text-align:left;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}#memo[hidden],.sheet #memo{display:none}
+#plan{margin-top:10px}#plan[hidden]{display:none}#plan label{font-weight:600;font-size:15px}#plan-note{display:block;width:100%;margin-top:4px;border:1px solid var(--soft);border-radius:2px;background:var(--bg);color:inherit;font:inherit;font-size:16px;line-height:1.35;padding:7px 9px;resize:vertical}#plan-foot{display:flex;justify-content:flex-end;gap:12px}#clubs-2{display:none}
 #holes button{position:relative}#holes .planned::after{content:"";position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;background:#1f9a62}#holes .planned[aria-current=true]::after{background:#fff}
-#card{display:none;width:100%;border-radius:12px;padding:10px 12px 12px;max-height:calc(100vh - 130px);overflow-y:auto}.sheet #card{display:block}
+#card{display:none;width:100%;border-radius:3px;padding:10px 12px 12px;max-height:calc(100vh - 130px);overflow-y:auto}.sheet #card{display:block}
 #top{display:flex;align-items:center;justify-content:space-between;gap:10px}h2{font-size:18px;line-height:1.15;font-weight:700;margin:0}
 .link{border:0;background:none;padding:0 4px;height:36px;font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}.link[hidden]{display:none}
 #facts{color:var(--soft);font-size:14px}
-.seg{display:flex;gap:2px;padding:3px;border-radius:9px;background:var(--hover)}.seg[hidden],.seg:empty{display:none}.seg button{flex:1;height:38px;border:0;border-radius:7px;background:none;font-weight:600;font-size:15px;line-height:1.1;padding:0 6px}.seg button[aria-pressed=true]{background:var(--pick);color:var(--onpick)}
-#subs{margin-top:8px}#tee-row{display:flex;align-items:center;gap:10px;margin-top:8px;font-weight:600;font-size:15px}#tee-row[hidden]{display:none}#tee{flex:1;min-width:0;height:44px;border:1px solid var(--soft);border-radius:7px;background:var(--bg);color:inherit;font:inherit;font-weight:500;font-size:16px;padding:0 8px;text-overflow:ellipsis}.placing .maplibregl-canvas-container{cursor:crosshair}.placing .maplibregl-marker{pointer-events:none}
-.btn{height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-weight:600}
+.seg{display:flex;gap:2px;padding:3px;border-radius:2px;background:var(--hover)}.seg[hidden],.seg:empty{display:none}.seg button{flex:1;height:38px;border:0;border-radius:2px;background:none;font-weight:600;font-size:15px;line-height:1.1;padding:0 6px}.seg button[aria-pressed=true]{background:var(--pick);color:var(--onpick)}
+#subs{margin-top:8px}#tee-row{display:flex;align-items:center;gap:10px;margin-top:8px;font-weight:600;font-size:15px}#tee-row[hidden]{display:none}#tee{flex:1;min-width:0;height:44px;border:1px solid var(--soft);border-radius:2px;background:var(--bg);color:inherit;font:inherit;font-weight:500;font-size:16px;padding:0 8px;text-overflow:ellipsis}.placing .maplibregl-canvas-container{cursor:crosshair}.placing .maplibregl-marker{pointer-events:none}
+.btn{height:44px;padding:0 14px;border:1px solid var(--line);border-radius:2px;background:var(--bg);font-weight:600}
 .btn:hover{background:var(--hover)}.btn:disabled{opacity:.4;cursor:default}
 .btn[aria-pressed=true]{background:var(--pick);color:var(--onpick);border-color:var(--pick)}
 #shots{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #holes{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;margin-top:8px}#holes:empty{display:none}
-#holes button{height:44px;border:0;border-radius:7px;background:var(--hover);padding:0;line-height:1.05}#holes button:hover{box-shadow:inset 0 0 0 2px var(--soft)}
+#holes button{height:44px;border:0;border-radius:2px;background:var(--hover);padding:0;line-height:1.05}#holes button:hover{box-shadow:inset 0 0 0 2px var(--soft)}
 #holes .num{display:block;font-size:18px;font-weight:700}#holes small{font-size:12px;color:var(--soft)}
-#holes button[aria-current=true]{background:var(--flag);color:#fff}#holes button[aria-current=true] small{color:#fff}
+#holes button[aria-current=true]{background:var(--flag);color:#06231a}#holes button[aria-current=true] small{color:inherit}
 #note{margin:8px 0 0;font-size:14px;color:var(--soft)}#note:empty{display:none}
 #shade,.btn[hidden]{display:none}
 #tools{position:absolute;top:10px;right:10px;z-index:4;display:grid;gap:6px;justify-items:end}
 body:not(.docked) #tools{display:none}
-#panel{display:none;width:236px;border-radius:12px;padding:8px;max-height:calc(100vh - 150px);overflow-y:auto}.layers #panel{display:block}.layers #layers{background:var(--pick);color:var(--onpick)}
+#panel{display:none;width:236px;border-radius:3px;padding:8px;max-height:calc(100vh - 150px);overflow-y:auto}.layers #panel{display:block}.layers #layers{background:var(--pick);color:var(--onpick)}
 .sw{display:flex;align-items:center;justify-content:space-between;width:100%;height:44px;border:0;background:none;padding:0 6px;font-weight:600;font-size:15px;text-align:left}.sw[hidden]{display:none}.sw small{font-size:13px;font-weight:500;color:var(--soft);margin-left:4px}
-.sw::after{content:"";flex:none;width:36px;height:22px;border-radius:11px;background:radial-gradient(circle at 11px 50%,#fff 0 8px,#0000 8.5px) var(--soft);opacity:.75}.sw[aria-pressed=true]::after{background:radial-gradient(circle at 25px 50%,#fff 0 8px,#0000 8.5px) #1f7a52;opacity:1}
+.sw::after{content:"";flex:none;width:36px;height:22px;border-radius:11px;background:radial-gradient(circle at 11px 50%,#fff 0 8px,#0000 8.5px) var(--soft);opacity:.75}.sw[aria-pressed=true]::after{background:radial-gradient(circle at 25px 50%,#fff 0 8px,#0000 8.5px) #00805a;opacity:1}
 .set{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;height:36px;padding:0 6px;font-size:14px;color:var(--soft)}.set[hidden],#topo-set[hidden]{display:none}.set input{width:100%;height:36px;margin:0;accent-color:var(--flag)}
-#density{height:32px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px;padding:0 4px}
+#density{height:32px;border:1px solid var(--line);border-radius:2px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px;padding:0 4px}
 #colors{display:flex;justify-content:space-between;padding:0 2px}.dot{flex:1;height:40px;border:0;background:none;padding:0;display:grid;place-items:center}.dot::before{content:"";width:20px;height:20px;border-radius:50%;background:var(--c);border:2px solid var(--bg);box-shadow:0 0 0 1px var(--soft)}.dot[aria-pressed=true]::before{box-shadow:0 0 0 2.5px var(--flag)}
-#elev-key{position:absolute;left:10px;bottom:34px;z-index:2;display:flex;align-items:center;gap:6px;background:#ffffffd9;color:#222;font-size:13px;line-height:1;padding:4px 6px;border-radius:3px;pointer-events:none}#elev-key[hidden]{display:none}#tints{width:70px;height:10px;border-radius:2px;box-shadow:0 0 0 1px #0004}
-#load{position:absolute;top:62px;left:50%;transform:translateX(-50%);z-index:2;width:max-content;max-width:calc(100% - 24px);background:#10201aee;color:#fff;border-radius:8px;padding:6px 12px;font-size:14px}#load[hidden]{display:none}
+#elev-key{position:absolute;left:10px;bottom:34px;z-index:2;display:flex;align-items:center;gap:6px;background:#ffffffd9;color:#222;font-size:13px;line-height:1;padding:4px 6px;border-radius:2px;pointer-events:none}#elev-key[hidden]{display:none}#tints{width:70px;height:10px;border-radius:2px;box-shadow:0 0 0 1px #0004}
+#load{position:absolute;top:62px;left:50%;transform:translateX(-50%);z-index:2;width:max-content;max-width:calc(100% - 24px);background:#10201aee;color:#fff;border-radius:2px;padding:6px 12px;font-size:14px}#load[hidden]{display:none}
 .pin{display:block;width:44px;height:44px;border:0;background:none;padding:0}
 .pin i{display:block;width:16px;height:16px;margin:auto;border-radius:50%;background:var(--flag);border:2px solid #fff;box-shadow:0 1px 4px #0008}
 .pin:hover i{width:22px;height:22px}
-.tip{position:absolute;left:36px;top:9px;white-space:nowrap;background:#fff;color:#10261d;border-radius:4px;padding:2px 8px;font:600 14px/1.6 Barlow,sans-serif;pointer-events:none;display:none}
+.tip{position:absolute;left:36px;top:9px;white-space:nowrap;background:#fff;color:#06231a;border-radius:2px;padding:2px 8px;font:600 14px/1.6 Archivo,sans-serif;pointer-events:none;display:none}
 .pin:hover .tip,.pin:focus-visible .tip{display:block}.maplibregl-marker:hover{z-index:4}
-.hole{width:28px;height:28px;border-radius:50%;border:2px solid #fff;background:#10261d;color:#fff;padding:0;font:700 14px/1 "Barlow Semi Condensed",sans-serif;box-shadow:0 1px 4px #0008}
+.hole{width:28px;height:28px;border-radius:50%;border:2px solid #fff;background:#06231a;color:#fff;padding:0;font:700 semi-condensed 14px/1 Archivo,sans-serif;box-shadow:0 1px 4px #0008}
 .hole.off{opacity:.6}
 .spot{width:44px;height:44px;border:0;background:none;padding:0;cursor:grab;touch-action:none;z-index:3}.spot:active{cursor:grabbing}
 .spot i{display:grid;place-items:center;width:30px;height:30px;margin:auto;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 5px #000a;font:700 15px/1 "Barlow Semi Condensed",sans-serif;color:#fff;background:var(--flag)}
 .spot.drive i,.spot.green i{background:radial-gradient(#fff 0 4px,#3c5697 5px)}
 #map{font-family:inherit}
-.yds{display:block;border:0;padding:0;text-align:left;cursor:pointer;background:#fff;color:#06231a;border-radius:9px;overflow:hidden;box-shadow:0 2px 9px #0009;white-space:nowrap;z-index:2;font-size:14px;font-weight:700;line-height:1.1;font-family:inherit}.yds:hover{background:#eef4ee}
+.yds{display:block;border:0;padding:0;text-align:left;cursor:pointer;background:#fff;color:#06231a;border-radius:3px;overflow:hidden;box-shadow:0 2px 9px #0009;white-space:nowrap;z-index:2;font-size:14px;font-weight:700;line-height:1.1;font-family:inherit;font-stretch:semi-condensed}.yds:hover{background:#eef4ee}
 .yds.near{box-shadow:0 0 0 3px #ffb52e,0 2px 9px #0009}.yds.bad{box-shadow:0 0 0 3px #c5221a,0 2px 9px #0009}.yds:focus-visible{outline:3px solid #06231a;outline-offset:3px}
 .brief{display:flex;align-items:center;gap:7px;padding:8px 11px;font-size:18px;line-height:1}.brief .num{color:#3c5697}.dot{width:10px;height:10px;border-radius:50%;background:#de7348}
 .head{display:block;background:#00805a;color:#fff;font-size:16px;line-height:1;padding:7px 10px}.cells{display:flex;justify-content:center;padding:6px 0 7px}.cell{padding:0 10px;text-align:center;border-left:1px solid #d9e1db}.cell:first-child{border:0}.name{display:block;font-weight:600;color:#4c5f56}.cell .num{display:block;margin-top:1px;font-size:20px;line-height:1.05}.like .num{color:#3c5697}
 .strip{display:flex;align-items:center;gap:6px;padding:6px 10px;line-height:1}.strip.curve{background:#fbe6dc;color:#8f3714}.strip.hit{background:#c5221a;color:#fff}.strip.close{background:#ffb52e}.strip svg{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 @media(max-width:700px){.yds{max-width:164px;font-size:13px}.cell{padding:0 6px}.cells{padding:5px 0 6px}.cell .num{font-size:19px}.wide{display:none}.strip{white-space:normal;padding:5px 8px;line-height:1.05}.head{padding:6px 8px}}
-.bend{width:36px;height:36px;border:0;background:none;padding:0;cursor:grab;touch-action:none;z-index:2}.bend[hidden],.bend-tag[hidden]{display:none}.bend i{display:block;width:11px;height:11px;margin:auto;border-radius:50%;background:#fff;border:2px solid #10261d;opacity:.9}.bend:hover i{width:16px;height:16px}
+.bend{width:36px;height:36px;border:0;background:none;padding:0;cursor:grab;touch-action:none;z-index:2}.bend[hidden],.bend-tag[hidden]{display:none}.bend i{display:block;width:11px;height:11px;margin:auto;border-radius:50%;background:#fff;border:2px solid #06231a;opacity:.9}.bend:hover i{width:16px;height:16px}
 .bend.on i{width:22px;height:22px;background:radial-gradient(#de7348 0 3.5px,#06231ae6 4.5px);border:3px solid #de7348;box-shadow:0 0 0 2px #06231ad9,0 1px 5px #000a;opacity:1}.bending,.bending *{cursor:grabbing!important}
-.bend-tag{background:#10261de6;color:#f8b79c;border-radius:4px;padding:1px 6px;font:700 15px/1.4 "Barlow Semi Condensed",sans-serif;white-space:nowrap;pointer-events:none;z-index:2}#hand{margin-bottom:8px}
-.ring-tag{background:#10261dd9;color:#ffd0ac;border-radius:4px;padding:0 5px;font:600 13px/1.35 "Barlow Semi Condensed",sans-serif;white-space:nowrap;pointer-events:none;z-index:1}.ring-tag[hidden]{display:none}
+.bend-tag{background:#06231ae6;color:#f8b79c;border-radius:2px;padding:1px 6px;font:700 semi-condensed 15px/1.4 Archivo,sans-serif;white-space:nowrap;pointer-events:none;z-index:2}#hand{margin-bottom:8px}
+.ring-tag{background:#06231ad9;color:#ffd0ac;border-radius:2px;padding:0 5px;font:600 semi-condensed 13px/1.35 Archivo,sans-serif;white-space:nowrap;pointer-events:none;z-index:1}.ring-tag[hidden]{display:none}
 .bend-tag b{display:block;color:#fff;text-align:center}
-.aim-name{width:228px;margin:0;padding:6px;border-radius:10px;background:#fff;color:#10261d;box-shadow:0 2px 12px #0007;z-index:5;cursor:auto}.aim-name div,.aim-name p{display:flex;gap:5px;margin:0}.aim-name p:not(:empty){margin-top:5px;flex-wrap:wrap}
-.aim-name input{flex:1;min-width:0;font:16px/1.3 inherit;font-family:inherit;padding:6px 8px;border:1px solid #9db0a6;border-radius:6px;background:#fff;color:#10261d}.aim-name input:focus{outline:2px solid #164a35;outline-offset:-1px}.aim-name button{font:600 14px/1.2 Barlow,sans-serif;padding:8px 9px;border:0;border-radius:6px;background:#e6eee9;color:#10261d;cursor:pointer}.aim-name div button{background:#164a35;color:#fff}
-.arc-tag{background:#10261de6;color:#dff4ff;border-radius:4px;padding:1px 6px;font:600 14px/1.4 "Barlow Semi Condensed",sans-serif;white-space:nowrap;pointer-events:none;z-index:2}.arc-tag.stock{background:#ffe14a;color:#10261d;font-weight:700}
-#bag{border:0;border-radius:10px;padding:18px 20px;width:min(430px,calc(100vw - 24px));max-height:calc(100% - 24px);background:var(--bg);color:var(--ink);box-shadow:0 10px 40px #0008}#bag::backdrop{background:#0009}
+.aim-name{width:228px;margin:0;padding:6px;border-radius:3px;background:#fff;color:#06231a;box-shadow:0 2px 12px #0007;z-index:5;cursor:auto}.aim-name div,.aim-name p{display:flex;gap:5px;margin:0}.aim-name p:not(:empty){margin-top:5px;flex-wrap:wrap}
+.aim-name input{flex:1;min-width:0;font:16px/1.3 inherit;font-family:inherit;padding:6px 8px;border:1px solid #9db0a6;border-radius:2px;background:#fff;color:#06231a}.aim-name input:focus{outline:2px solid #00805a;outline-offset:-1px}.aim-name button{font:600 14px/1.2 Archivo,sans-serif;padding:8px 9px;border:0;border-radius:2px;background:#e6eee9;color:#06231a;cursor:pointer}.aim-name div button{background:#00805a;color:#fff}
+.arc-tag{background:#06231ae6;color:#dff4ff;border-radius:2px;padding:1px 6px;font:600 semi-condensed 14px/1.4 Archivo,sans-serif;white-space:nowrap;pointer-events:none;z-index:2}.arc-tag.stock{background:#ffe14a;color:#06231a;font-weight:700}
+#bag{border:0;border-radius:3px;padding:18px 20px;width:min(430px,calc(100vw - 24px));max-height:calc(100% - 24px);background:var(--bg);color:var(--ink);box-shadow:0 10px 40px #0008}#bag::backdrop{background:#0009}
 #bag p{margin:6px 0 10px;font-size:15px;color:var(--soft)}#bag-list{list-style:none;margin:0;padding:0}#bag-list li{display:grid;grid-template-columns:minmax(0,1fr) 84px 26px;gap:8px;align-items:center;padding:3px 0}
-#bag-list select,#bag-list input{height:44px;width:100%;border:1px solid var(--soft);border-radius:6px;background:var(--bg);color:inherit;font:inherit;font-size:16px;padding:0 8px}#bag-list input[aria-invalid=true]{border:2px solid var(--flag)}.unused input,.unused span{opacity:.35}
+#bag-list select,#bag-list input{height:44px;width:100%;border:1px solid var(--soft);border-radius:2px;background:var(--bg);color:inherit;font:inherit;font-size:16px;padding:0 8px}#bag-list input[aria-invalid=true]{border:2px solid var(--flag)}.unused input,.unused span{opacity:.35}
 #bag-foot{position:sticky;bottom:-18px;display:flex;flex-wrap:wrap;gap:6px;background:var(--bg);padding:10px 0 18px;margin-bottom:-18px}#bag-done{margin-left:auto;background:var(--pick);color:var(--onpick);border-color:var(--pick)}
 .maplibregl-ctrl-attrib{font-size:11px;color:#222}.maplibregl-ctrl-attrib a{color:#222}.docked .maplibregl-ctrl-attrib.maplibregl-compact-show{max-width:290px}
 @media(max-width:1100px){.docked .maplibregl-ctrl-bottom-left,.docked .maplibregl-ctrl-bottom-right{bottom:62px}.docked #elev-key{bottom:96px}}
@@ -116,19 +125,22 @@ body:not(.docked) #tools{display:none}
 .maplibregl-ctrl-zoom-in,.maplibregl-ctrl-zoom-out{display:none!important}.maplibregl-ctrl-group button+button{border-top:0}
 }
 @media(prefers-reduced-motion:reduce){#side{transition:none}}
+.spot i{font-family:Archivo,sans-serif;font-stretch:semi-condensed}.spot:not(.drive):not(.green) i{background:#06231a}
+.link{font-stretch:semi-condensed;flex:none}
+@media(max-width:760px){#top{flex-wrap:wrap;gap:0 10px}#top h2{flex:1 1 100%}#fav{margin-left:-4px}}
 </style>
 </head>
 <body>
 <div id="app">
  <aside id="side" aria-label="Golf courses">
-  <header><h1>King County golf</h1><button class="ico" id="fold" aria-label="Hide the course list" title="Hide the course list"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><input id="q" type="search" placeholder="Search course or city" aria-label="Search course or city" autocomplete="off"></header>
+  <header><h1><img src="brand/logo.svg" alt="Dogleg" width="156" height="40"><span>King County golf maps</span></h1><button class="ico" id="fold" aria-label="Hide the course list" title="Hide the course list"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><input id="q" type="search" placeholder="Search course or city" aria-label="Search course or city" autocomplete="off"></header>
   <ul id="list"></ul>
   <div id="account" hidden><button class="btn" id="sign-in">Sign in</button><div id="user" hidden></div><p id="sync-note" role="status"></p><button class="link" id="my-data" hidden>Your data</button></div>
  </aside>
  <button id="shade" aria-label="Close course list"></button>
  <main id="main">
   <div id="map" aria-label="Satellite map"></div>
-  <button class="float" id="menu" aria-label="Show the course list" aria-expanded="false" title="Show the course list"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span id="menu-name">Courses</span></button>
+  <button class="float" id="menu" aria-label="Show the course list" aria-expanded="false" title="Show the course list"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><img src="brand/icon.svg" alt="" width="28" height="28"><span id="menu-name">Courses</span></button>
   <div id="tools"><button class="float" id="layers" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg><span>Layers</span></button>
    <div id="panel" role="group" aria-label="Map layers">
     <div class="seg" id="view"><button id="photo" aria-pressed="true">Satellite</button><button id="art" aria-pressed="false">Rendering</button></div>
