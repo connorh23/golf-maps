@@ -172,7 +172,9 @@ function freshPlan(h){const s=savedAt(h);if(s)return{tee:startOf(h,s.tee),pts:ta
 // A new driver distance places the points short of the green again. Points that were added or taken away stay so.
 function replace(h,p){const f=startPoints(h,p.tee),n=p.pts.length-1;if(n)f.slice(0,n===f.length?n:1).forEach((at,i)=>p.pts[i].at=at);p.stale=false}
 function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();map.getSource('trees').setData(empty);map.getSource('leash').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
+let opened=null; // which cards were open, so drawing the same hole again, as when its outlines arrive, does not close them
 function drawPlan(){
+ const same=hole&&opened?.key===planKey();opened={key:hole?planKey():'',open:same?(tags.length?tags.map(m=>m.open):opened.open):[]};
  clearPlan();$('clubs').hidden=!hole;$('reset').hidden=true;drawSave();if(!hole){$('shots').textContent='';return}
  loadGround();
  const key=planKey();plan=plans.get(key)||freshPlan(hole);
@@ -307,8 +309,8 @@ function drawTrees(legs){
 // target. Dropping it on its target, or Delete, lets it find its own place again.
 let keepCards=false;const readCards=()=>{try{keepCards=localStorage.getItem('cards')==='open'}catch{}};readCards();
 const CURVE='<svg width="18" height="11" viewBox="0 0 18 11" aria-hidden="true"><path d="M1.5 9C6 1 12 1 16.5 9"/></svg>';
-function newCard(){
- const e=el('button',{className:'yds',type:'button'}),m=new maplibregl.Marker({element:e});m.open=keepCards;
+function newCard(i){
+ const e=el('button',{className:'yds',type:'button'}),m=new maplibregl.Marker({element:e});m.open=opened?.open[i]??keepCards;
  const pin=at=>{const t=m.leg.t;t.card=at;m.setLngLat(at||t.at);plan.moved=true;plans.set(planKey(),plan);drawSave();placeTags();drawLeash()};
  const middle=()=>{const b=map.getContainer().getBoundingClientRect(),c=e.getBoundingClientRect();return[c.left+c.width/2-b.left,c.top+c.height/2-b.top]};
  const put=(x,y)=>{const b=map.getContainer();pin(map.unproject([Math.max(20,Math.min(b.clientWidth-20,x)),Math.max(20,Math.min(b.clientHeight-20,y))]).toArray())};
@@ -343,7 +345,7 @@ function measure(){
  for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d}
  drawTrees(legs);drawShots(legs);
  while(tags.length>legs.length)tags.pop().remove();
- while(tags.length<legs.length)tags.push(newCard().setLngLat(legs[0].a).addTo(map));
+ while(tags.length<legs.length)tags.push(newCard(tags.length).setLngLat(legs[0].a).addTo(map));
  legs.forEach((l,i)=>{tags[i].setLngLat(l.t.card||l.b);tags[i].leg=l;fillCard(tags[i])});drawLeash();
  $('shots').textContent=legs.length>1?`Start to driver point ${say(legs[0])}, then ${legs.slice(1).map((l,i)=>`${say(l)} to the ${pointName(i+1).toLowerCase()}`).join(', then ')}`:`Start to green point ${say(legs[0])}`;
  drawSave();drawRings();placeTags();
