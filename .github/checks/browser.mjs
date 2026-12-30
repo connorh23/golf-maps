@@ -1,4 +1,4 @@
-// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan and a favorite, a phone-sized screen, and signing in and out with a stand-in for Clerk.
+// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan and a favorite, a phone-sized screen, and signing in and out with a stand-in for Clerk, and what a guest, a free account and Pro can do in a trial run.
 import {createServer} from 'node:http';
 import {readFile,readdir} from 'node:fs/promises';
 import {extname,join,normalize,sep} from 'node:path';
@@ -10,14 +10,14 @@ const CLERK_HOST='clerk.example.com',KEY_LINE=/^const CLERK_KEY='.*';$/m;
 const FAKE_KEY='pk_test_'+Buffer.from(CLERK_HOST+'$').toString('base64');
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
-const TYPES={'.html':'text/html','.js':'text/javascript','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'};
+const TYPES={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'};
 const server=createServer(async(req,res)=>{
   const path=decodeURIComponent(new URL(req.url,'http://x').pathname);
   if(path==='/favicon.ico')return res.writeHead(204).end();
   const file=normalize(join(root,path.replace(/^\/golf-maps\//,'')||'index.html'));
   try{
     if(!path.startsWith('/golf-maps/')||!file.startsWith(normalize(root+sep)))throw 0;
-    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
+    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);if(file.endsWith('limits.js')&&req.headers['x-fake-clerk'])body=body.toString().replace(/\b(limits|prompts|data):false/g,'$1:true');res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
   }catch{res.writeHead(404).end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -97,7 +97,7 @@ async function account(){
   page.on('request',r=>{
     const {hostname,pathname}=new URL(r.url());
     if(hostname===CLERK_HOST)r.respond({contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:pathname.includes('clerk-js')?FAKE_CLERK:''});
-    else r.continue(pathname.endsWith('/account.js')?{headers:{...r.headers(),'x-fake-clerk':'1'}}:{});
+    else r.continue(/\/(account|limits)\.js$/.test(pathname)?{headers:{...r.headers(),'x-fake-clerk':'1'}}:{});
   });
   const shown=id=>page.waitForFunction(id=>document.getElementById(id)?.offsetParent,{timeout:20000},id).catch(()=>{throw Error(`Account: #${id} did not show`)});
   await page.goto(base,{waitUntil:'load'});
@@ -110,13 +110,55 @@ async function account(){
   await page.waitForFunction(()=>Object.keys(Clerk.sent?.fav??{}).length===1,{timeout:20000}).catch(()=>{throw Error('Account: a new favorite was not saved to the account')});
   await page.evaluate(()=>Clerk.tell({user:null}));
   await shown('sign-in');
+  await page.waitForFunction(()=>/signed out/.test(document.querySelector('#ask[open]')?.textContent),{timeout:20000}).catch(()=>{throw Error('Account: signing out did not ask what to keep')});
+  await Promise.all([page.waitForNavigation(),page.evaluate(()=>[...document.querySelectorAll('#ask button')].find(b=>b.textContent.startsWith('Remove')).click())]);
+  await shown('sign-in');
+  if(await page.evaluate(()=>['favorites','plans','bag','synced'].some(k=>localStorage.getItem(k))))throw Error('Account: things were left behind after signing out');
+  await page.$eval('#sign-in',b=>b.click());
+  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:20000},course.id).catch(()=>{throw Error('Account: signing in again did not bring the favorite back')});
   await page.close();
   console.log('✓ Account');
+}
+// The limits in limits.js, tried in a trial run (?try=guest), which keeps pretend data in the tab.
+async function tiers(){
+  const page=await browser.newPage();await page.setViewport({width:1300,height:800});
+  page.on('pageerror',e=>problems.push(`Limits: ${e.message}`));
+  const files=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(/\/(topo\/.*|scene\/.*\.png)$/.test(p))files.push(p)});
+  const two=courses.filter(c=>c.sample&&c.sets[0].holes.length>=9&&c.sample.join()==='1,2,3').slice(0,2),holeOf=(c,n)=>`#${c.id}-hole-${n}`;
+  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000},...a)}catch{throw Error(`Limits: timed out waiting for ${what}. Window: "${await page.$eval('#ask',e=>e.textContent).catch(()=>'')}"`)}};
+  const press=text=>page.evaluate(t=>{const b=[...document.querySelectorAll('#ask[open] button'),...document.querySelectorAll('#toast button')].find(b=>b.textContent===t);if(!b)throw Error(`Limits: no button "${t}"`);b.click()},text);
+  const count=n=>until(`${n} saved plans`,n=>Object.keys(JSON.parse(localStorage.getItem('plans'))||{}).length===n,n);
+  const at=async(c,n)=>{await page.evaluate(h=>{location.hash=h},holeOf(c,n));await until(`hole ${n}`,h=>location.hash===h&&document.querySelectorAll('.spot').length,holeOf(c,n))};
+  const save=()=>page.$eval('#save',b=>b.click()),asks=(what,text)=>until(what,t=>document.querySelector('#ask[open]')?.textContent.includes(t),text);
+  const shots=()=>page.$eval('#shots',e=>e.textContent);
+  await page.goto(`${base}?try=guest${holeOf(two[0],1)}`);
+  await until('heights on a sample hole',()=>/plays like/.test(document.getElementById('shots').textContent));
+  if(/iron|wood|wedge|hybrid|Driver,/.test(await shots()))throw Error(`Limits: a guest is shown a club: ${await shots()}`);
+  for(const n of[1,2,3]){await at(two[0],n);await save();await count(n)}
+  await at(two[0],4);
+  if(/plays like|hill/.test(await shots())||await page.$eval('#art',b=>b.getAttribute('aria-pressed')==='true'||b.dataset.pro!=='terrain'))throw Error('Limits: a guest gets terrain on a locked hole');
+  await save();await asks('the sign-up window at a 4th plan','free account');
+  await press('Create a free account');await press('Pretend to sign in');await count(4);
+  await at(two[1],1);await save();await asks('the second-course window',two[0].name);
+  await press('Cancel');await count(4);
+  await save();await press('Delete the 4 old plans');await press('Delete and save');await count(1);
+  await press('Undo');await count(4);
+  const locked=files.filter(f=>!f.includes('-sample.'));if(locked.length)throw Error(`Limits: Pro files were loaded without Pro: ${locked}`);
+  await save();await press('Upgrade to Pro');await press('Pretend to pay');await count(5);
+  await until('Pro to open the terrain and clubs',()=>!document.querySelector('[data-pro]')&&/plays like \d+ yds, [A-Z\d]/.test(document.getElementById('shots').textContent));
+  if(!files.some(f=>f.endsWith(`/scene/${two[1].id}.png`)))throw Error('Limits: Pro did not load the full terrain');
+  await page.$eval('#my-data',b=>b.click());await asks('the Your data page',"Trial player");
+  await press('Delete my account');await Promise.all([page.waitForNavigation(),press('Delete my account')]);await count(0);
+  if(await page.evaluate(()=>sessionStorage.getItem('try.account')))throw Error('Limits: the account was not emptied');
+  await page.goto(base);if(await page.evaluate(()=>tiers.trying||localStorage.getItem('plans')))throw Error('Limits: a trial run left something behind');
+  await page.close();
+  console.log('✓ Limits');
 }
 try{
   await visit({width:1300,height:800},'Desktop');
   await visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone');
   await account();
+  await tiers();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();
 if(problems.length){console.error(problems.map(p=>`✗ ${p}`).join('\n'));process.exit(1)}

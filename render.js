@@ -14,6 +14,7 @@ const mix=(a,b,t)=>a+(b-a)*t,clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const cache={id:null};
 
 let loading={};
+const courseOf=id=>id.replace(/-sample$/,''); // <course>-sample stands for the course with only the heights around its sample holes; the rest of its files are the same
 function load(id){
  if(cache.id===id)return Promise.resolve(cache.scene);
  if(loading.id===id)return loading.p;
@@ -21,7 +22,7 @@ function load(id){
 }
 async function read(id){
  const get=async p=>{const r=await fetch(p);if(!r.ok)throw Error(p);return r};
- const[s,blob]=await Promise.all([get(`scene/${id}.json`).then(r=>r.json()),get(`scene/${id}.png`).then(r=>r.blob())]);
+ const[s,blob]=await Promise.all([get(`scene/${courseOf(id)}.json`).then(r=>r.json()),get(`scene/${id}.png`).then(r=>r.blob())]);
  const bmp=await createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'}).catch(()=>createImageBitmap(blob));
  const c=cv(s.W,s.H),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(bmp,0,0);
  const d=g.getImageData(0,0,s.W,s.H).data,z=new Float32Array(s.W*s.H);
@@ -64,7 +65,7 @@ function makeTiles(){
 }
 const photos={};
 async function photo(id,box){
- if(photos.id!==id){const r=await fetch(`img/${id}.jpg`);if(!r.ok)throw Error('photo');photos.bmp=await createImageBitmap(await r.blob());photos.id=id;photos.box=box}
+ if(photos.id!==id){const r=await fetch(`img/${courseOf(id)}.jpg`);if(!r.ok)throw Error('photo');photos.bmp=await createImageBitmap(await r.blob());photos.id=id;photos.box=box}
  return photos.bmp;
 }
 
@@ -267,7 +268,7 @@ if(!PAGE){
   w.onerror=e=>{e.preventDefault();worker=Promise.resolve(null);w.terminate();busy?.no(Error('drawing worker stopped'))};return w};
  const inWorker=async(w,j)=>{
   const m={n:j.n,id:j.id,view:j.view,hole:j.hole};
-  if(sentId!==j.id){const[s,photo]=await Promise.all([drawHole.load(j.id),fetch(`img/${j.id}.jpg`).then(r=>{if(!r.ok)throw Error('photo');return r.blob()})]),{trend,zs,near,...scene}=s;m.scene=scene;m.photo=photo}
+  if(sentId!==j.id){const[s,photo]=await Promise.all([drawHole.load(j.id),fetch(`img/${j.id.replace(/-sample$/,'')}.jpg`).then(r=>{if(!r.ok)throw Error('photo');return r.blob()})]),{trend,zs,near,...scene}=s;m.scene=scene;m.photo=photo}
   if(sentShapes!==j.features)m.features=j.features;
   const r=await new Promise((ok,no)=>{busy.ok=ok;busy.no=no;w.postMessage(m)});sentId=j.id;sentShapes=j.features;
   const c=document.createElement('canvas');c.width=r.bitmap.width;c.height=r.bitmap.height;const g=c.getContext('bitmaprenderer');
