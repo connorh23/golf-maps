@@ -1,0 +1,32 @@
+name: Site checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site-checks:
+    name: Site checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check site files and course data
+        run: node .github/checks/files.mjs
+      - name: Install the browser driver
+        run: npm ci --prefix .github/checks --ignore-scripts
+      - name: Open the site in Chrome
+        run: node .github/checks/browser.mjs
