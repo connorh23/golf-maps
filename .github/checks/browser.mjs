@@ -8,8 +8,6 @@ import puppeteer from 'puppeteer-core';
 // The checks never contact Clerk: account.js is served without its key, or with a made-up one that points at the stand-in below.
 const CLERK_HOST='clerk.example.com',KEY_LINE=/^const CLERK_KEY='.*';$/m;
 const FAKE_KEY='pk_test_'+Buffer.from(CLERK_HOST+'$').toString('base64');
-const FAKE_CLERK=`window.Clerk={load:async o=>{Clerk.options=o},addListener:f=>{Clerk.tell=f;f({user:null})},openSignIn:()=>Clerk.tell({user:{}}),
- mountUserButton:e=>{e.textContent='Test golfer'},unmountUserButton:e=>{e.textContent=''}}`;
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const TYPES={'.html':'text/html','.js':'text/javascript','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'};
@@ -26,6 +24,9 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base=`http://127.0.0.1:${server.address().port}/golf-maps/`;
 const courses=JSON.parse(await readFile(join(root,'courses.json'),'utf8'));
 const course=courses.find(c=>c.sets.some(s=>s.holes.length>=9)),hole=course.sets.find(s=>s.holes.length>=9).holes[0];
+
+const FAKE_CLERK=`window.Clerk={load:async o=>{Clerk.options=o},addListener:f=>{Clerk.tell=f;f({user:null})},user:{id:'user_1',unsafeMetadata:{fav:{'${course.id}':'1'}},reload:async()=>{},updateMetadata:async({unsafeMetadata:m})=>{Clerk.sent=m}},openSignIn:()=>Clerk.tell({user:Clerk.user}),
+ mountUserButton:e=>{e.textContent='Test golfer'},unmountUserButton:e=>{e.textContent=''}}`;
 
 const proxy=process.env.HTTPS_PROXY;
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH??'/usr/bin/google-chrome',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(proxy?[`--proxy-server=${proxy}`]:[])]});
@@ -77,6 +78,9 @@ async function account(){
   if(await page.evaluate(()=>Clerk.options.afterSignOutUrl)!=='/golf-maps/')throw Error('Account: signing out leaves the site');
   await page.$eval('#sign-in',b=>b.click());
   await shown('user');
+  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:20000},course.id).catch(()=>{throw Error('Account: a favorite in the account did not show')});
+  await page.$eval('#list .star[aria-pressed=false]',b=>b.click());
+  await page.waitForFunction(()=>Object.keys(Clerk.sent?.fav??{}).length===1,{timeout:20000}).catch(()=>{throw Error('Account: a new favorite was not saved to the account')});
   await page.evaluate(()=>Clerk.tell({user:null}));
   await shown('sign-in');
   await page.close();

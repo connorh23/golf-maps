@@ -32,7 +32,7 @@ h1{font-size:21px;line-height:1.1;font-weight:700;margin:0}
 #list span{font-size:14px;color:var(--soft)}
 #list button[aria-current=true]{background:var(--pick);color:var(--onpick)}
 #list button[aria-current=true] span{color:inherit;opacity:.85}
-#account{padding:8px 14px;border-top:1px solid var(--line)}#account[hidden],#account [hidden]{display:none}#sign-in{width:100%}#user{display:flex;align-items:center;min-height:44px}
+#account{padding:8px 14px;border-top:1px solid var(--line)}#account[hidden],#account [hidden]{display:none}#sign-in{width:100%}#sync-note{margin:4px 0 0;font-size:14px;line-height:1.35;color:var(--soft)}#sync-note:empty{display:none}#user{display:flex;align-items:center;min-height:44px}
 #list li{position:relative}#list .star{position:absolute;right:4px;top:50%;translate:0 -50%;display:grid;place-items:center;width:44px;height:44px;min-height:0;padding:0;border-radius:8px;color:var(--soft)}#list li:has(.star)>button:first-child{padding-right:50px}#list [aria-current=true]+.star{color:var(--onpick)}#list [aria-current=true]+.star:hover{background:none}.star[aria-pressed=true] svg,#fav[aria-pressed=true] svg{fill:#f2b632;stroke:#a87400}
 #list .group{padding:10px 14px 2px;font-size:14px;font-weight:600;color:var(--soft)}#fav{display:flex;align-items:center;gap:5px;margin-left:auto;text-decoration:none}#fav:hover{text-decoration:underline}#holes .fav::before{content:"";position:absolute;top:4px;left:4px;width:12px;height:12px;background:#f2b632;clip-path:polygon(50% 0,64% 34%,100% 37%,72% 60%,81% 96%,50% 76%,19% 96%,28% 60%,0 37%,36% 34%)}
 #none{padding:16px;color:var(--soft)}
@@ -111,7 +111,7 @@ body:not(.docked) #tools{display:none}
  <aside id="side" aria-label="Golf courses">
   <header><h1>King County golf</h1><button class="ico" id="fold" aria-label="Hide the course list" title="Hide the course list"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><input id="q" type="search" placeholder="Search course or city" aria-label="Search course or city" autocomplete="off"></header>
   <ul id="list"></ul>
-  <div id="account" hidden><button class="btn" id="sign-in">Sign in</button><div id="user" hidden></div></div>
+  <div id="account" hidden><button class="btn" id="sign-in">Sign in</button><div id="user" hidden></div><p id="sync-note" role="status"></p></div>
  </aside>
  <button id="shade" aria-label="Close course list"></button>
  <main id="main">
@@ -135,7 +135,7 @@ body:not(.docked) #tools{display:none}
   <div id="load" role="status">Loading the map</div>
   <section id="dock" aria-label="Holes" hidden>
    <div id="card"><div id="top"><h2 id="name"></h2><button class="link" id="fav" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg><span id="fav-name"></span></button><button class="link" id="whole">Whole course</button></div><div id="facts"></div><div class="seg" id="subs"></div><div id="holes"></div><p id="note"></p>
-    <div id="plan" hidden><label for="plan-note">Plan note</label><textarea id="plan-note" rows="2" maxlength="400" placeholder="Aim, wind, where to miss"></textarea><div id="plan-foot"><button class="link" id="clubs-2">Clubs</button><button class="link" id="unplan" hidden>Delete plan</button></div></div></div>
+    <div id="plan" hidden><label for="plan-note">Plan note</label><textarea id="plan-note" rows="2" maxlength="80" placeholder="Aim, wind, where to miss"></textarea><div id="plan-foot"><button class="link" id="clubs-2">Clubs</button><button class="link" id="unplan" hidden>Delete plan</button></div></div></div>
    <button id="memo" title="Edit the plan note" hidden></button>
    <div id="bar"><button class="ico" id="prev" aria-label="Previous hole" title="Previous hole"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="pick" aria-expanded="false" aria-controls="card"></button><button class="ico" id="next" aria-label="Next hole" title="Next hole"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><button class="ico" id="reset" aria-label="Reset the shot points" title="Reset the shot points" hidden><svg viewBox="0 0 24 24"><path d="M5 5v5h5M5.5 10a7.5 7.5 0 1 1-1 5"/></svg></button><button id="clubs">Clubs</button><button id="save" hidden>Save plan</button></div>
   </section>
@@ -144,7 +144,7 @@ body:not(.docked) #tools{display:none}
 </div>
 <dialog id="bag" aria-labelledby="bag-title">
  <h2 id="bag-title">My clubs</h2>
- <p>Pick 13 clubs and how far you usually hit each one. The putter isn't counted. Changes are saved in this browser.</p>
+ <p>Pick 13 clubs and how far you usually hit each one. The putter isn't counted. Changes are saved in this browser, and in your account when you are signed in.</p>
  <ol id="bag-list"></ol>
  <div id="bag-foot"><button class="btn" id="bag-sort">Sort by distance</button><button class="btn" id="bag-reset">Start over</button><button class="btn" id="bag-done">Done</button></div>
 </dialog>
@@ -152,6 +152,7 @@ body:not(.docked) #tools{display:none}
 <script src="render.js"></script>
 <script src="contour.js"></script>
 <script src="app.js"></script>
+<script src="sync.js"></script>
 <script src="account.js"></script>
 </body>
 </html>

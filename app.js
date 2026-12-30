@@ -90,9 +90,12 @@ const NAMES=Object.values(CLUBS).flat(),SLOTS=13,okYds=d=>d>=10&&d<=400;
 const START=[['Driver',250],['3 wood',230],['5 wood',215],['3 hybrid',205],['4 iron',195],['5 iron',185],['6 iron',175],['7 iron',163],['8 iron',150],['9 iron',138],['Pitching wedge',125],['Gap wedge',110],['Sand wedge',95]];
 const startBag=(d=250)=>START.map(([club,y])=>({club,yds:Math.round(y*d/250)}));
 let bag=null;
-try{const b=JSON.parse(localStorage.getItem('bag'));if(Array.isArray(b)&&b.length===SLOTS&&b.every(c=>c&&(c.club===''||NAMES.includes(c.club))&&okYds(c.yds)))bag=b;
+function readBag(){
+ bag=null;try{const b=JSON.parse(localStorage.getItem('bag'));if(Array.isArray(b)&&b.length===SLOTS&&b.every(c=>c&&(c.club===''||NAMES.includes(c.club))&&okYds(c.yds)))bag=b;
  if(!bag){const d=+localStorage.getItem('driver');bag=startBag(d>=50&&d<=400?d:250)}}catch{}
-bag=bag||startBag();
+ bag=bag||startBag();
+}
+readBag();
 const inBag=()=>bag.filter(c=>c.club).sort((x,y)=>y.yds-x.yds);
 const teeClub=()=>bag.find(c=>c.club==='Driver')||inBag()[0]; // the club that sets the driver point
 function useBag(){ // after any change to the bag
@@ -178,7 +181,7 @@ function showArcs(from,to){
 const LAND={Driver:37.5,'Mini driver':39,'2 wood':40,'3 wood':41,'4 wood':43,'5 wood':45,'7 wood':46,'9 wood':47,'11 wood':48,
  '1 hybrid':43,'2 hybrid':44,'3 hybrid':45,'4 hybrid':46,'5 hybrid':47,'6 hybrid':48,'7 hybrid':48.5,'8 hybrid':48.5,
  '1 iron':42,'2 iron':43,'3 iron':44,'4 iron':45.5,'5 iron':47,'6 iron':48,'7 iron':48.5,'8 iron':48.5,'9 iron':49,'Pitching wedge':50};
-let playsLike=true;try{playsLike=localStorage.getItem('playsLike')!=='false'}catch{}
+let playsLike=true;const readPlaysLike=()=>{try{playsLike=localStorage.getItem('playsLike')!=='false'}catch{}};readPlaysLike();
 const slopeYds=(club,up)=>playsLike&&up?up/3/Math.tan((LAND[club]??51)*Math.PI/180):0; // yards that `up` feet add to a shot with this club
 // The club whose own distance best matches what the shot plays like with that club.
 function choose(d,up){
@@ -218,7 +221,7 @@ function drawSave(){
 function showPlanned(){drawList();drawBar();drawHoles()}
 function savePlan(){
  const{tee,drive,green,note}=plan,key=planKey();
- if(!keepSaved(m=>m.set(key,{tee,drive:drive||null,green,note:note.trim()}))){status('The plan could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000);return}
+ if(!keepSaved(m=>m.set(key,{tee,drive:drive||null,green,note:note.trim(),at:Date.now()}))){status('The plan could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000);return}
  plans.delete(key);plan.note=note.trim();plan.moved=false;showPlanned();drawSave();
 }
 function dropPlan(){const key=planKey();if(keepSaved(m=>m.delete(key))){plan.moved=true;plans.set(key,plan);showPlanned();drawSave()}} // the points stay on the map until reset, so saving again undoes this
@@ -229,7 +232,7 @@ const YARD_RINGS=[10,20,30].map(n=>({n,yds:n,unit:'yds'})),FOOT_RINGS=[10,20,30,
 const intoGreen=p=>yards(p,hole.green)<30||features.some(f=>f.properties.k==='green'&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(g=>inside(p,g)));
 const ringsAt=p=>intoGreen(p)?FOOT_RINGS:YARD_RINGS;
 let ringTags=[],keepRings=false,aimed=null;
-try{const r=JSON.parse(localStorage.getItem('rings'));keepRings=r===true||!!(r?.drive&&r?.green)}catch{}
+const readRings=()=>{try{const r=JSON.parse(localStorage.getItem('rings'));keepRings=r===true||!!(r?.drive&&r?.green)}catch{}};readRings();
 const ringed=()=>plan?['drive','green'].filter(k=>plan[k]&&(keepRings||aimed===k)):[];
 function aim(k){aimed=k;drawRings();placeTags()}
 function drawRings(){
@@ -293,7 +296,7 @@ const APART={low:27,medium:17,high:11}; // pixels between lines, on typical grou
 const START_AT=.5; // the share of that distance at which it starts to show
 const COLORS={'#ffffff':'White','#ffb547':'Amber','#fff04a':'Yellow','#ff5a4a':'Red','#ff7be0':'Pink','#5fd8ff':'Blue','#15231c':'Black'};
 // Saves from before white became the default have no v: their color and strength are not used. Older ones hold a spacing in feet instead of a density.
-try{const t=JSON.parse(localStorage.getItem('contours'));if(t){topo.on=t.on!==false;topo.density=APART[t.density]?t.density:t.every===1?'high':t.every>=5?'low':'medium';if(t.v===2){if(t.strength>=0&&t.strength<=100)topo.strength=t.strength;if(COLORS[t.color])topo.color=t.color}}}catch{}
+const readContours=()=>{try{const t=JSON.parse(localStorage.getItem('contours'));if(t){topo.on=t.on!==false;topo.density=APART[t.density]?t.density:t.every===1?'high':t.every>=5?'low':'medium';if(t.v===2){if(t.strength>=0&&t.strength<=100)topo.strength=t.strength;if(COLORS[t.color])topo.color=t.color}}}catch{}};readContours();
 function decodeTopo(rows){
  return{type:'FeatureCollection',features:rows.map(r=>{let x=r[1],y=r[2];const c=[[x/1e6,y/1e6]];
   for(let i=3;i<r.length;i+=2){x+=r[i];y+=r[i+1];c.push([x/1e6,y/1e6])}
@@ -382,7 +385,7 @@ map.on('styleimagemissing',e=>{
 // Illustrated rendering of the selected hole, laid over the photo. render.js draws it for the view that shows the whole hole.
 let art=true,features=[],artJob=0,artView=null;
 let relief=1.5,artMpp=0,detail=null,detailJob=0,reliefTimer=0;
-try{art=localStorage.getItem('rendering')!=='0';const r=localStorage.getItem('relief');if(r!==null&&+r>=0&&+r<=3)relief=+r}catch{}
+const readArt=()=>{try{art=localStorage.getItem('rendering')!=='0';const r=localStorage.getItem('relief');if(r!==null&&+r>=0&&+r<=3)relief=+r}catch{}};readArt();
 $('relief').value=relief;
 const dropLayer=id=>{if(map.getLayer(id)){map.removeLayer(id);map.removeSource(id)}};
 function clearDetail(){detailJob++;detail=null;dropLayer('art-detail')}
@@ -411,7 +414,7 @@ const smoothShape=f=>{const m=REACH[f.properties.k],g=f.geometry;if(!m)return f;
 // Elevation colors: dark blue at the lowest ground on this hole's own tees, fairway and green, white at the highest. Nearby hills and hollows
 // beyond that range stay solid blue or white. Zoomed in, the range follows the part of the hole in view.
 const elev={on:false,opacity:65};let elevJob=0,elevKey='',tint=null,tintTimer=0;
-try{const e=JSON.parse(localStorage.getItem('elevation'));if(e){elev.on=e.on===true;if(e.opacity>=0&&e.opacity<=100)elev.opacity=e.opacity}}catch{}
+const readElev=()=>{try{const e=JSON.parse(localStorage.getItem('elevation'));if(e){elev.on=e.on===true;if(e.opacity>=0&&e.opacity<=100)elev.opacity=e.opacity}}catch{}};readElev();
 const BLUES=['#071d49','#0b3a7e','#1c5fa8','#4389c4','#7db3da','#b5d4ea','#e0edf6','#ffffff'].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)));
 $('blues').style.background=`linear-gradient(90deg,${BLUES.map(c=>`rgb(${c})`)})`;
 function clearElev(){elevJob++;elevKey='';clearTimeout(tintTimer);tintTimer=0;tint=null;dropLayer('elev');$('elev-key').hidden=true}
@@ -610,6 +613,17 @@ async function go(id,k=0,n){
 }
 function route(){const m=location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);go(m?.[1],m?.[2]?m[2]-1:0,m?.[3])}
 
+// sync.js brought in changes from the person's account. The keys say what changed.
+addEventListener('account-data',e=>{
+ const has=k=>e.detail.some(x=>x.startsWith(k));
+ readSaved();readFavs();readBag();readPlaysLike();readRings();readContours();readArt();readElev();$('relief').value=relief;
+ if(!courses.length){driver=teeClub()?.yds||driver;return}
+ if(has('bag')){useBag();if($('bag').open)drawBag()}
+ if(has('plan.')){showPlanned();if(hole&&!plan?.moved)drawPlan()}else if(has('fav.'))drawFavs();
+ if(has('set.')){hideArcs();if(plan)measure();drawTopo();drawDense();drawArt()}
+});
+let noted='';
+addEventListener('account-note',e=>{const{text,kind}=e.detail;$('sync-note').textContent=text;if(kind==='full'&&text&&text!==noted){status(text);setTimeout(()=>status(''),9000)}noted=text});
 $('q').oninput=()=>drawList();
 $('layers').onclick=()=>layersPanel(!document.body.classList.contains('layers'));
 $('pick').onclick=()=>sheet(!document.body.classList.contains('sheet'));
