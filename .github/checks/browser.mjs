@@ -62,6 +62,9 @@ async function visit(size,label){
     if(!await page.evaluate(v=>localStorage.getItem('tees').includes(v),lists.at(-1)))throw Error(`${label}: the tees picked were not kept`);
     await page.select('#tee',lists[0]);
   }
+  const middle=s=>page.$eval(s,e=>{const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]}),gripFrom=await middle('.bend'),teeAt=await middle('.spot.tee'),gripTo=gripFrom.map((v,i)=>(v+teeAt[i])/2);
+  await page.mouse.move(...gripFrom);await page.mouse.down();await page.mouse.move(...gripTo,{steps:5});await page.mouse.up();
+  const slid=await middle('.bend');if(Math.hypot(slid[0]-gripTo[0],slid[1]-gripTo[1])>4||/draw|fade/.test(await page.$eval('#shots',e=>e.textContent)))throw Error(`${label}: the aim handle did not slide along its line`);
   await page.$eval('.bend',b=>{b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))});
   await until('a shaped shot',()=>/\d+ yd (draw|fade)/.test(document.getElementById('shots').textContent));
   await page.$eval('.bend',b=>{for(const key of ['ArrowUp','Enter'])b.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))});
