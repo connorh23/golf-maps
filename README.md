@@ -7,6 +7,19 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `courses.json`: courses, holes and yardages
 - `geo/`, `topo/`: course shapes and contour data
 - `img/`, `scene/`: aerial photos and data for the rendered view
+- `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
+
+## Accounts
+
+Sign-in is optional, and the map works the same without it. The account row at the bottom of the course list appears once `CLERK_KEY` in `account.js` holds a Clerk publishable key.
+
+1. Create an application at [dashboard.clerk.com](https://dashboard.clerk.com) and turn on email and Google.
+2. Copy the **publishable key** (`pk_test_…`) from [API keys](https://dashboard.clerk.com/~/api-keys) into `CLERK_KEY`. This key is meant to be public. The secret key (`sk_…`) must never go in this repository, and the site checks fail if one does.
+3. Look up, ban or delete people under **Users** in the dashboard.
+
+A `pk_test_` key works on the github.io address, but it is for testing: it allows 100 users and shows a "Development mode" label. A real launch needs a `pk_live_` key, which Clerk only issues for [a domain you own](https://clerk.com/docs/guides/development/deployment/production), with its DNS records and your own Google sign-in credentials set up. Accounts made with the test key don't carry over by themselves.
+
+Clubs, settings and saved plans still live in the browser, not in the account.
 
 ## Making a change
 

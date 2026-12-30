@@ -1,9 +1,15 @@
-// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan, and a phone-sized screen.
+// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan, a phone-sized screen, and signing in and out with a stand-in for Clerk.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {extname,join,normalize,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
+
+// The checks never contact Clerk: account.js is served without its key, or with a made-up one that points at the stand-in below.
+const CLERK_HOST='clerk.example.com',KEY_LINE=/^const CLERK_KEY='.*';$/m;
+const FAKE_KEY='pk_test_'+Buffer.from(CLERK_HOST+'$').toString('base64');
+const FAKE_CLERK=`window.Clerk={load:async o=>{Clerk.options=o},addListener:f=>{Clerk.tell=f;f({user:null})},openSignIn:()=>Clerk.tell({user:{}}),
+ mountUserButton:e=>{e.textContent='Test golfer'},unmountUserButton:e=>{e.textContent=''}}`;
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const TYPES={'.html':'text/html','.js':'text/javascript','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'};
@@ -13,7 +19,7 @@ const server=createServer(async(req,res)=>{
   const file=normalize(join(root,path.replace(/^\/golf-maps\//,'')||'index.html'));
   try{
     if(!path.startsWith('/golf-maps/')||!file.startsWith(normalize(root+sep)))throw 0;
-    const body=await readFile(file);res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
+    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
   }catch{res.writeHead(404).end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -37,6 +43,7 @@ async function visit(size,label){
   const loaded=()=>document.getElementById('load').hidden;
   await page.goto(base,{waitUntil:'load'});
   await until('the course list',names=>names.every(n=>document.body.textContent.includes(n)),courses.map(c=>c.name));
+  if(await page.$eval('#account',e=>!!e.offsetParent))throw Error(`${label}: the account row shows without a Clerk key`);
   await page.evaluate(name=>[...document.querySelectorAll('button')].find(b=>b.querySelector('b')?.textContent===name).click(),course.name);
   await until('the course to open',id=>location.hash.startsWith('#'+id),course.id);
   await page.goto(`${base}#${course.id}-hole-${hole.n}`);
@@ -53,9 +60,30 @@ async function visit(size,label){
   await page.close();
   console.log(`✓ ${label}`);
 }
+async function account(){
+  const page=await browser.newPage();
+  page.on('pageerror',e=>problems.push(`Account: ${e.message}`));
+  await page.setRequestInterception(true);
+  page.on('request',r=>{
+    const {hostname,pathname}=new URL(r.url());
+    if(hostname===CLERK_HOST)r.respond({contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:pathname.includes('clerk-js')?FAKE_CLERK:''});
+    else r.continue(pathname.endsWith('/account.js')?{headers:{...r.headers(),'x-fake-clerk':'1'}}:{});
+  });
+  const shown=id=>page.waitForFunction(id=>document.getElementById(id)?.offsetParent,{timeout:20000},id).catch(()=>{throw Error(`Account: #${id} did not show`)});
+  await page.goto(base,{waitUntil:'load'});
+  await shown('sign-in');
+  if(await page.evaluate(()=>Clerk.options.afterSignOutUrl)!=='/golf-maps/')throw Error('Account: signing out leaves the site');
+  await page.$eval('#sign-in',b=>b.click());
+  await shown('user');
+  await page.evaluate(()=>Clerk.tell({user:null}));
+  await shown('sign-in');
+  await page.close();
+  console.log('✓ Account');
+}
 try{
   await visit({width:1300,height:800},'Desktop');
   await visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone');
+  await account();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();
 if(problems.length){console.error(problems.map(p=>`✗ ${p}`).join('\n'));process.exit(1)}

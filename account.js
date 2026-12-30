@@ -1,0 +1,24 @@
+// Accounts, handled by Clerk (https://clerk.com). The map works the same signed in or out.
+// Paste the publishable key from https://dashboard.clerk.com/~/api-keys here. It starts with pk_ and is safe to publish. Never put the secret key (sk_) in this repository.
+// While this is empty, or if Clerk can't be reached, the account row stays hidden.
+const CLERK_KEY='';
+
+(async()=>{
+ if(!CLERK_KEY)return;
+ const row=document.getElementById('account'),signIn=document.getElementById('sign-in'),user=document.getElementById('user');
+ const appearance={variables:{colorPrimary:'var(--pick)',colorPrimaryForeground:'var(--onpick)',colorBackground:'var(--bg)',colorForeground:'var(--ink)',colorMutedForeground:'var(--soft)',colorNeutral:'var(--ink)',colorInput:'var(--bg)',colorInputForeground:'var(--ink)',fontFamily:'Barlow,system-ui,sans-serif',borderRadius:'8px'}};
+ try{
+  const host=atob(CLERK_KEY.split('_')[2]).replace(/\$$/,''); // the key holds the address of this app's Clerk server
+  const load=(path,key)=>new Promise((done,fail)=>{const s=document.createElement('script');s.src=`https://${host}/npm/@clerk/${path}`;s.crossOrigin='anonymous';if(key)s.dataset.clerkPublishableKey=key;s.onload=done;s.onerror=()=>fail(Error(`${s.src} did not load`));document.head.append(s)});
+  await Promise.all([load('ui@1/dist/ui.browser.js'),load('clerk-js@6/dist/clerk.browser.js',CLERK_KEY)]);
+  await Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor},appearance,afterSignOutUrl:location.pathname}); // without this Clerk goes to / after signing out, which is outside this site on GitHub Pages
+ }catch(e){console.warn('Sign-in is not available.',e);return}
+ let shown=false;
+ Clerk.addListener(({user:who})=>{
+  signIn.hidden=!!who;user.hidden=!who;row.hidden=false;
+  if(who&&!shown)Clerk.mountUserButton(user,{showName:true});
+  if(!who&&shown)Clerk.unmountUserButton(user);
+  shown=!!who;
+ });
+ signIn.onclick=()=>Clerk.openSignIn({withSignUp:true,fallbackRedirectUrl:location.href,signUpFallbackRedirectUrl:location.href}); // back to the same hole
+})();
