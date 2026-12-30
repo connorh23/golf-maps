@@ -161,10 +161,10 @@ function startPoints(h,tee){
  if(h.par>=5&&out[0]){const from=out[0],left=yards(from,h.green),next=inBag().find(c=>c!==teeClub())?.yds||driver;out.push(fairwaySpot(h,from,lineAhead(h.line,from),Math.min(next,Math.max(left/2,left-100))))}
  return out.filter(Boolean);
 }
-// A plan is {tee, pts, note, moved}. pts are the points the shots are aimed at, in order, the last one normally on the green. Each is {at, shape, aim, card}, with the shape of the shot that ends there and what its player aims at: aim is {at, name}, both optional. card is where its card was dragged to.
-// Saved plans hold the first of several as `drive`, the last as `green` and any between as `mid`. Their shapes, `aims` and `cards` go by the same names, with m0, m1 and so on for the ones between.
+// A plan is {tee, pts, note, moved}. pts are the points the shots are aimed at, in order, the last one normally on the green. Each is {at, shape, aim, grip, card}, with the shape of the shot that ends there and what its player aims at: aim is {at, name}, both optional. grip is how far along the aim line its handle was slid, card where its card was dragged to.
+// Saved plans hold the first of several as `drive`, the last as `green` and any between as `mid`. Their shapes, `aims`, `grips` and `cards` go by the same names, with m0, m1 and so on for the ones between.
 const MAX_PTS=8,NAME_MAX=24,shapeKey=(i,n)=>i===n-1?'green':i?'m'+(i-1):'drive';
-function targetsOf(s){const l=[s.drive,...(Array.isArray(s.mid)&&s.drive&&s.mid.every(isPoint)?s.mid.slice(0,MAX_PTS-2):[]),s.green].filter(Boolean);return l.map((at,i)=>({at,shape:goodShape(s.shape?.[shapeKey(i,l.length)]),aim:goodAim(s.aims?.[shapeKey(i,l.length)]),card:isPoint(s.cards?.[shapeKey(i,l.length)])?s.cards[shapeKey(i,l.length)]:null}))}
+function targetsOf(s){const l=[s.drive,...(Array.isArray(s.mid)&&s.drive&&s.mid.every(isPoint)?s.mid.slice(0,MAX_PTS-2):[]),s.green].filter(Boolean);return l.map((at,i)=>({at,shape:goodShape(s.shape?.[shapeKey(i,l.length)]),aim:goodAim(s.aims?.[shapeKey(i,l.length)]),grip:s.grips?.[shapeKey(i,l.length)]>0?+s.grips[shapeKey(i,l.length)]:null,card:isPoint(s.cards?.[shapeKey(i,l.length)])?s.cards[shapeKey(i,l.length)]:null}))}
 function goodAim(a){const o={};if(isPoint(a?.at))o.at=a.at;if(typeof a?.name==='string'&&a.name.trim())o.name=a.name.trim().slice(0,NAME_MAX);return o.at||o.name?o:null}
 const starts=()=>[plan.tee,...plan.pts.map(t=>t.at)]; // where each shot starts, then the end of the last
 const planKey=()=>course.id+'/'+sub+'/'+hole.n;
@@ -334,7 +334,7 @@ function fillCard(m){
   const bend=curve&&strip('curve',curve);if(bend)bend.insertAdjacentHTML('afterbegin',CURVE);
   e.replaceChildren(...[span('head',club||'Shot'),span('cells',cell('Yards',`${l.d}`),...(l.up===null?[]:[cell([l.up<0?'Down':'Up',span('wide','hill')],`${Math.abs(l.up)} ft`)]),...(like?[cell('Plays like',`${l.plays}`,'like')]:[])),
    bend,l.warn&&strip(l.hit?'hit':'close',l.warn[0].toUpperCase()+l.warn.slice(1))].filter(Boolean));
- }else e.replaceChildren(span('brief',...(club?[club]:[]),span('num',club?`${like?l.plays:l.d}`:`${like?l.plays:l.d} yds`),...(curve?[span('dot')]:[])));
+ }else e.replaceChildren(span('brief',...(club?[club]:[]),span('num',club?`${like?l.plays:l.d}`:`${like?l.plays:l.d} yds`),...(curve?[span('bent')]:[])));
  e.classList.toggle('open',m.open);e.classList.toggle('bad',l.hit);e.classList.toggle('near',!!l.warn&&!l.hit);
  e.setAttribute('aria-expanded',m.open);
  e.setAttribute('aria-label',[club||'Shot',`${l.d} yards`,like&&`plays like ${l.plays}`,curve,l.warn].filter(Boolean).join(', '));
@@ -402,15 +402,16 @@ function drawShots(legs){
  map.getSource('shots').setData({type:'FeatureCollection',features:legs.flatMap(l=>{const s=l.t.shape;return s?[line('target',[l.a,l.b]),line('aim',[l.a,aimPoint(l.a,l.b,s)]),line('part',flight(l.a,l.b,s,1/3)),line('part',flight(l.a,l.b,s,2/3)),line('flight',flight(l.a,l.b,s))]:[line('flight',[l.a,l.b])]}).concat(legs.flatMap(l=>isFar(l.t)?[line('reach',[l.t.shape?aimPoint(l.a,l.b,l.t.shape):l.b,l.t.aim.at])]:[]))});
  arcEnds=legs.flatMap(l=>l.t.shape?[{t:l.t,c:endsArc(l.a,l.b,l.t.shape)}]:[]);drawEnds();
  for(const a of[bends,bendTags])while(a.length>legs.length)a.pop().remove();
- while(bends.length<legs.length){const b=el('button',{className:'bend',title:'Drag sideways to shape this shot, or outward to aim at something far away. Press to name it.'},el('i'));bends.push(new maplibregl.Marker({element:b}).setLngLat(legs[0].a).addTo(map))}
+ while(bends.length<legs.length){const b=el('button',{className:'bend',title:'Drag sideways to shape this shot, or along the line, even past its end, to choose where to aim. Press to name it.'},el('i'));bends.push(new maplibregl.Marker({element:b}).setLngLat(legs[0].a).addTo(map))}
  while(bendTags.length<legs.length)bendTags.push(new maplibregl.Marker({element:el('div',{className:'bend-tag'})}).setLngLat(legs[0].a).addTo(map));
  legs.forEach((l,i)=>{const s=l.t.shape,b=bends[i].getElement(),t=bendTags[i].getElement();
   b.classList.toggle('on',!!s||isFar(l.t));
   b.setAttribute('aria-label',(s?`Aim point, ${curveName(l.a,l.b,s,' yard')}`:'Straight shot')+`. Drag it sideways, or use the left and right arrow keys, to shape ${i===legs.length-1?'the shot to the green':i?`shot ${i+1}`:'the drive'}. Up and down move the aim point nearer or farther, and Enter names it.${s||isFar(l.t)?' Press Delete for a plain straight shot.':''}`);
   b.onkeydown=e=>{const step={ArrowLeft:1,ArrowRight:-1}[e.key],go={ArrowUp:1,ArrowDown:-1}[e.key];if(!step&&!go&&e.key!=='Enter'&&!((s||l.t.aim)&&['Delete','Backspace'].includes(e.key)))return;e.preventDefault();e.stopPropagation();
    if(e.key==='Enter'){nameAim(l.t,true);return}
-   if(go){const S=l.t.shape?straightShare(l.t.shape):1,a=l.t.shape?.a||0,n=(isFar(l.t)?Math.hypot(...shareOf(l.a,l.b,l.t.aim.at)):S)+go*.1;if(n>S+.05)putAim(l.t,offLine(l.a,l.b,n*Math.cos(a),n*Math.sin(a)));else if(l.t.aim?.at)putAim(l.t,null);return}
-   if(!step)l.t.aim=null;
+   if(go){const a=l.t.shape?.a||0,S=straightShare({a}),L=(p=>Math.hypot(p[1].x-p[0].x,p[1].y-p[0].y))([l.a,l.b].map(p=>map.project(p))),n=gripAt(l.t,l.a,L)+go*.1;
+    if(n>S+.01)putAim(l.t,offLine(l.a,l.b,n*Math.cos(a),n*Math.sin(a)));else{if(l.t.aim?.at)putAim(l.t,null);slide(l.t,n,S);placeTags()}return}
+   if(!step)l.t.aim=l.t.grip=null;
    const now=l.t.shape,n=step?Math.round((now?.a||0)*180/Math.PI*2+step)/2:0;setBend(l.t,n?{t:now?.t||.8,a:Math.max(-MAX_BEND,Math.min(MAX_BEND,n*Math.PI/180))}:null);sweepEnds(l.t)};
   const name=l.t.aim?.name;t.hidden=!s&&!name;t.replaceChildren(...(name?[el('b',{textContent:name})]:[]),...(s?[curveName(l.a,l.b,s,' yd')]:[]))});
 }
@@ -437,13 +438,17 @@ function nameAim(t,focus){
  namer={t,m:new maplibregl.Marker({element:box}).setLngLat(at).addTo(map)};placeTags();if(focus)input.select();
 }
 function setBend(p,s){if(isFar(p)){const from=starts()[plan.pts.indexOf(p)],n=Math.hypot(...shareOf(from,p.at,p.aim.at)),a=s?.a||0;p.aim.at=offLine(from,p.at,n*Math.cos(a),n*Math.sin(a))}p.shape=s?{t:+s.t.toFixed(2),a:+s.a.toFixed(4)}:null;plan.moved=true;plans.set(planKey(),plan);measure()}
-// Puts the grip four fifths of the way to the target, or nearer the start when they would touch, with the name of the curve beside it, on the side away from the target line.
-// A straight shot too short on screen to hold a grip shows none.
-const gripAt=L=>Math.max(.5,Math.min(.8,1-46/L));
+// The handle of a shot sits on its aim line, `grip` of the shot's length from the start: near the target until it is slid along the line, with the name of the curve beside it, on the
+// side away from the target line. It keeps ROOM pixels from the start and the target, which would cover it. A straight shot too short on screen to hold a handle shows none.
+const ROOM=38;
+function gripAt(t,from,L){ // L: the length of the shot on screen
+ const a=t.shape?.a||0,far=isFar(t),g=far?Math.hypot(...shareOf(from,t.at,t.aim.at)):Math.min(t.grip||1-42/L,straightShare({a})),c=Math.cos(a),side=L*Math.sin(a),gap=Math.sqrt(Math.max(0,ROOM*ROOM-side*side))/L;
+ return Math.max(Math.min(.5,ROOM/L),Math.abs(g-c)<gap?c+(g<c?-gap:gap):g);
+}
 function placeBends(){
  const pts=starts();
  plan.pts.forEach(({at:to,shape:s},i)=>{const from=pts[i],p=map.project(from),q=map.project(to),L=Math.hypot(q.x-p.x,q.y-p.y)||1;
-  if(!bends[i])return;const far=isFar(plan.pts[i]);bends[i].getElement().hidden=!s&&!far&&L<110;bends[i].setLngLat(far?plan.pts[i].aim.at:offLine(from,to,gripAt(L),s?gripAt(L)*Math.tan(s.a):0));
+  if(!bends[i])return;const far=isFar(plan.pts[i]);bends[i].getElement().hidden=!s&&!far&&L<110;const g=gripAt(plan.pts[i],from,L),a=s?.a||0;bends[i].setLngLat(offLine(from,to,g*Math.cos(a),g*Math.sin(a)));
   const naming=namer?.t===plan.pts[i],e=bendTags[i].getElement();e.style.visibility=naming?'hidden':'';
   if(naming){const f=namer.m.getElement(),w=f.offsetWidth/2+8,h=f.offsetHeight/2,o=map.project(bends[i].getLngLat()),{clientWidth:W,clientHeight:H}=map.getContainer(),down=o.y+2*h+30<H-80;
    namer.m.setLngLat(bends[i].getLngLat()).setOffset([Math.max(w,Math.min(W-w,o.x))-o.x,Math.max(h+66,down?o.y+h+20:o.y-h-20)-o.y])}
@@ -459,13 +464,23 @@ function legUnder(x,y,reach){
 }
 function bendTo(x,y,mx=x,my=y){ // the aim point, and the pointer that holds it
  const{t,from,to,grip}=bending,p=map.project(from),q=map.project(to),X=q.x-p.x,Y=q.y-p.y,L=Math.hypot(X,Y)||1,ax=((x-p.x)*X+(y-p.y)*Y)/L,off=((y-p.y)*X-(x-p.x)*Y)/L; // off: pixels right of the line, on screen
- let a=Math.max(-MAX_BEND,Math.min(MAX_BEND,-Math.atan2(off,Math.max(ax,L*.12))));
- if(Math.min(Math.abs(off),Math.abs((my-p.y)*X-(mx-p.x)*Y)/L)<(bending.touch?6:4))a=0; // back over the line: straight
- const r=Math.hypot(ax,off)/L;
- if(grip&&ax>0&&r*L>straightShare({a})*L+24){putAim(t,offLine(from,to,r*Math.cos(a),r*Math.sin(a)));return} // past the end of the shot, the aim point goes where it is dragged
- if(grip&&t.aim?.at)putAim(t,null);
- if(a||t.shape)setBend(t,a?{t:.8,a}:null);
+ const now=t.shape?.a||0,R=Math.hypot(ax,off),turn=-Math.atan2(off,ax)-now;bending.s0??=R*Math.cos(turn);
+ // Sliding the handle along the aim line leaves the line where it is, until the drag clearly goes sideways.
+ if(grip&&!bending.free&&Math.abs(R*Math.sin(turn))>Math.max(bending.touch?12:8,.2*Math.abs(R*Math.cos(turn)-bending.s0)))bending.free=true;
+ let a=now,g=R*Math.cos(turn)/L;
+ if(!grip||bending.free){
+  a=Math.max(-MAX_BEND,Math.min(MAX_BEND,-Math.atan2(off,Math.max(ax,L*.12))));g=ax>0?R/L:0;
+  if(Math.min(Math.abs(off),Math.abs((my-p.y)*X-(mx-p.x)*Y)/L)<(bending.touch?6:4))a=0; // back over the line: straight
+ }
+ if(a!==now)bending.turned=true;
+ if(grip){
+  const S=straightShare({a});if((g-S)*L>6){putAim(t,offLine(from,to,g*Math.cos(a),g*Math.sin(a)));return} // past the end of the shot, the aim point goes where it is dragged
+  if(t.aim?.at)putAim(t,null);
+  slide(t,g,S);
+ }
+ if(a!==now)setBend(t,a?{t:.8,a}:null);else placeTags();
 }
+function slide(t,g,S){t.grip=+Math.max(.02,Math.min(S,g)).toFixed(3);plan.moved=true;plans.set(planKey(),plan);drawSave()}
 const bendMove=e=>{if(e.touches&&e.touches.length!==1){stopBend();return}const t=e.touches?e.touches[0]:e,o=map.getContainer().getBoundingClientRect();const x=t.clientX-o.left,y=t.clientY-o.top;
  if(!bending.going&&Math.hypot(x-bending.x,y-bending.y)<4)return;if(!bending.going&&bending.grip)requestAnimationFrame(edgePan);bending.going=true;bending.at=[x,y];bendTo(x-bending.dx,y-bending.dy,x,y)};
 // Dragging the aim point to the edge of the map slides the map along, to reach things out of view.
@@ -474,7 +489,7 @@ function edgePan(){
  if(dx||dy){map.panBy([dx,dy],{duration:0});bendTo(x-bending.dx,y-bending.dy,x,y)}requestAnimationFrame(edgePan);
 }
 
-function stopBend(){if(!bending)return;const{t,going,grip,touch}=bending;bending=null;if(going&&t.shape)sweepEnds(t);if(grip&&plan&&(!going||isFar(t)))nameAim(t,!touch);document.body.classList.remove('bending');for(const n of['mousemove','touchmove'])removeEventListener(n,bendMove);for(const n of['mouseup','touchend','touchcancel','blur'])removeEventListener(n,stopBend)}
+function stopBend(){if(!bending)return;const{t,going,grip,touch,turned}=bending;bending=null;if(turned&&t.shape)sweepEnds(t);if(grip&&plan&&(!going||isFar(t)))nameAim(t,!touch);document.body.classList.remove('bending');for(const n of['mousemove','touchmove'])removeEventListener(n,bendMove);for(const n of['mouseup','touchend','touchcancel','blur'])removeEventListener(n,stopBend)}
 function startBend(e){
  if(!bending)closeNamer();if(bending||!plan||e.originalEvent.button>0||e.originalEvent.touches?.length>1)return;
  const at=e.originalEvent.target,grip=at.closest?.('.bend');if(!grip&&at!==map.getCanvas())return;
@@ -501,8 +516,8 @@ function showPlanned(){drawList();drawBar();drawHoles()}
 function savePlan(drop=[]){
  readSaved();const stop=tiers.check(planKey(),[...saved.keys()].filter(k=>!drop.includes(k)));if(stop){tiers.stopSave(stop,draft());return}
  const gone=drop.filter(k=>saved.has(k)).map(k=>[k,saved.get(k)]);
- const{tee,pts,note}=plan,key=planKey(),n=pts.length,shape=Object.fromEntries(pts.flatMap((t,i)=>t.shape?[[shapeKey(i,n),t.shape]]:[])),aims=Object.fromEntries(pts.flatMap((t,i)=>{const a=goodAim({at:isFar(t)?t.aim.at.map(x=>+x.toFixed(6)):null,name:t.aim?.name});return a?[[shapeKey(i,n),a]]:[]})),cards=Object.fromEntries(pts.flatMap((t,i)=>t.card?[[shapeKey(i,n),t.card.map(x=>+x.toFixed(6))]]:[]));
- if(!keepSaved(m=>{for(const k of drop)m.delete(k);m.set(key,{...m.get(key),tee,drive:n>1?pts[0].at:null,mid:n>2?pts.slice(1,-1).map(t=>t.at):undefined,green:pts[n-1].at,note:note.trim(),at:Date.now(),shape:Object.keys(shape).length?shape:undefined,aims:Object.keys(aims).length?aims:undefined,cards:Object.keys(cards).length?cards:undefined})})){status('The plan could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000);return}
+ const{tee,pts,note}=plan,key=planKey(),n=pts.length,shape=Object.fromEntries(pts.flatMap((t,i)=>t.shape?[[shapeKey(i,n),t.shape]]:[])),aims=Object.fromEntries(pts.flatMap((t,i)=>{const a=goodAim({at:isFar(t)?t.aim.at.map(x=>+x.toFixed(6)):null,name:t.aim?.name});return a?[[shapeKey(i,n),a]]:[]})),grips=Object.fromEntries(pts.flatMap((t,i)=>t.grip?[[shapeKey(i,n),t.grip]]:[])),cards=Object.fromEntries(pts.flatMap((t,i)=>t.card?[[shapeKey(i,n),t.card.map(x=>+x.toFixed(6))]]:[]));
+ if(!keepSaved(m=>{for(const k of drop)m.delete(k);m.set(key,{...m.get(key),tee,drive:n>1?pts[0].at:null,mid:n>2?pts.slice(1,-1).map(t=>t.at):undefined,green:pts[n-1].at,note:note.trim(),at:Date.now(),shape:Object.keys(shape).length?shape:undefined,aims:Object.keys(aims).length?aims:undefined,cards:Object.keys(cards).length?cards:undefined,grips:Object.keys(grips).length?grips:undefined})})){status('The plan could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000);return}
  plans.delete(key);plan.note=note.trim();plan.moved=false;showPlanned();drawSave();tiers.saved();return gone;
 }
 const draft=()=>({key:planKey(),tee:plan.tee,pts:plan.pts,note:plan.note});
