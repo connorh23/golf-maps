@@ -1,7 +1,7 @@
 // Accounts, handled by Clerk (https://clerk.com). The map works the same signed in or out.
 // Paste the publishable key from https://dashboard.clerk.com/~/api-keys here. It starts with pk_ and is safe to publish. Never put the secret key (sk_) in this repository.
 // While this is empty, or if Clerk can't be reached, the account row stays hidden.
-const CLERK_KEY='';
+const CLERK_KEY='pk_test_Y29ycmVjdC1odW1wYmFjay00NTE1LmNsZXJrLmFjY291bnRzLmRldiQ';
 
 (async()=>{
  if(!CLERK_KEY)return;
