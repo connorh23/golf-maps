@@ -168,13 +168,13 @@ const planKey=()=>course.id+'/'+sub+'/'+hole.n;
 function freshPlan(h){const s=savedAt(h);if(s)return{tee:startOf(h,s.tee),pts:targetsOf(s),note:s.note||'',moved:false};const tee=teeSpot(h);return{tee,pts:[...startPoints(h,tee),h.green].map(at=>({at,shape:null})),note:'',moved:false}}
 // A new driver distance places the points short of the green again. Points that were added or taken away stay so.
 function replace(h,p){const f=startPoints(h,p.tee),n=p.pts.length-1;if(n)f.slice(0,n===f.length?n:1).forEach((at,i)=>p.pts[i].at=at);p.stale=false}
-function clearPlan(){stopBend();for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();map.getSource('shots').setData(empty);drawRings()}
+function clearPlan(){stopBend();for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
 function drawPlan(){
  clearPlan();$('clubs').hidden=!hole;$('reset').hidden=true;drawSave();if(!hole){$('shots').textContent='';return}
  loadGround();
  const key=planKey();plan=plans.get(key)||freshPlan(hole);
  if(plan.stale)replace(hole,plan);
- placePoints();measure();drawTees();
+ placePoints();measure();drawTees();sweepEnds();
 }
 // This hole's green, and whether a point is on it. A hole without a mapped green gets a 15 yard circle.
 function greenRings(){return features.filter(f=>f.properties.k==='green').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).find(g=>inside(hole.green,g))}
@@ -263,13 +263,13 @@ function measure(){
  drawShots(legs);
  while(tags.length>legs.length)tags.pop().remove();
  while(tags.length<legs.length)tags.push(new maplibregl.Marker({element:el('div',{className:'yds'})}).setLngLat(legs[0].a).addTo(map));
- legs.forEach((l,i)=>{tags[i].setLngLat(l.b);tags[i].getElement().replaceChildren(`${l.d} yds`,...(l.up===null?[]:[el('i',{textContent:`${l.up>0?'+':l.up<0?'\u2212':''}${Math.abs(l.up)} ft`})]),el('small',{},...(playsLike&&l.up!==null?[el('b',{textContent:`Plays ${l.plays}`}),l.club&&' \u00b7 '+l.club].filter(Boolean):[l.club])))});
+ legs.forEach((l,i)=>{tags[i].setLngLat(l.b);tags[i].getElement().replaceChildren(`${l.d} yds`,...(l.up===null?[]:[el('i',{textContent:`${l.up>0?'+':l.up<0?'\u2212':''}${Math.abs(l.up)} ft`})]),el('small',{},...(playsLike&&l.up!==null?[el('b',{textContent:`Plays ${l.plays}`}),l.club&&' \u00b7 '+l.club].filter(Boolean):[l.club])),...(l.t.shape?[el('small',{className:'curve',textContent:curveName(l.a,l.b,l.t.shape,' yd')})]:[]))});
  $('shots').textContent=legs.length>1?`Start to driver point ${say(legs[0])}, then ${legs.slice(1).map((l,i)=>`${say(l)} to the ${pointName(i+1).toLowerCase()}`).join(', then ')}`:`Start to green point ${say(legs[0])}`;
  drawSave();drawRings();placeTags();
 }
 // Shaped shots. A shot can start along an aim line that points away from its target and curve back to it. Dragging the shot line sideways sets the
 // aim point; dragging it back onto the line makes the shot straight again. A shape is kept per shot as t, how far along the shot the aim point sits (0 to 1),
-// and a, the angle in radians from the target line to the aim line (left is positive), so it holds when the points move.
+// and a, the angle in radians from the target line to the aim line (left is positive), so it holds when the points move. Only a is drawn: the grip sits at gripAt.
 const MAX_BEND=20*Math.PI/180;let bends=[],bendTags=[],bending=null,leftHanded=false;
 function readHand(){try{leftHanded=localStorage.getItem('hand')==='left'}catch{leftHanded=false}}
 readHand();
@@ -277,7 +277,13 @@ const isShape=s=>s&&Number.isFinite(s.t)&&Number.isFinite(s.a)&&s.a!==0&&Math.ab
 const goodShape=s=>isShape(s)?{t:s.t,a:s.a}:null;
 // The point `along` (a share of the shot's length) down the target line and `left` of it, both seen from the start.
 function offLine(from,to,along,left){const c=kx(from),x=(to[0]-from[0])*c,y=to[1]-from[1];return[from[0]+(x*along-y*left)/c,from[1]+y*along+x*left]}
-const aimPoint=(from,to,s,t=s.t)=>offLine(from,to,t*Math.cos(s.a),t*Math.sin(s.a));
+// A curved shot comes up shorter than the same shot hit straight, by about 0.8 times the square of its curve as a share of the distance: 2% for a curve of 15%. That is the middle of
+// 12 clubs simulated with level and tilted spin (irons lose less than woods). So the aim line, which shows the shot hit straight, reaches past the target.
+const straightShare=s=>1+.8*Math.sin(s.a)**2;
+const aimPoint=(from,to,s,t=straightShare(s))=>offLine(from,to,t*Math.cos(s.a),t*Math.sin(s.a));
+// A spot seen from the start along the aim line: x forward and y back toward the target line, as shares of the shot's length. And where the shot ends when it takes `share` of its curve.
+const offAim=(from,to,s,x,y)=>offLine(from,to,x*Math.cos(s.a)+y*Math.sin(s.a),x*Math.sin(s.a)-y*Math.cos(s.a));
+const endAt=(s,share)=>{const S=straightShare(s);return[S-(S-Math.cos(s.a))*share*share,share*Math.sin(s.a)]};
 // The ball leaves along the aim line and drifts off it, slowly at first and faster toward the end.
 // share: how much of the planned curve the ball takes, for the lighter lines.
 // LATE is how the curve builds up: distance to this power. Ball flights simulated with lift and drag matched to TrackMan's tour averages gave 1.9 to 2.1 for every club, with the driver
@@ -285,35 +291,49 @@ const aimPoint=(from,to,s,t=s.t)=>offLine(from,to,t*Math.cos(s.a),t*Math.sin(s.a
 const LATE=2.1;
 function flight(from,to,s,share=1){
  if(!s)return[from,to];
- return Array.from({length:41},(_,i)=>{const u=i/40,x=u*Math.cos(s.a),y=share*Math.sin(s.a)*u**LATE;return i===40&&share===1?to:offLine(from,to,x*Math.cos(s.a)+y*Math.sin(s.a),x*Math.sin(s.a)-y*Math.cos(s.a))});
+ const[X,Y]=endAt(s,share);return Array.from({length:41},(_,i)=>{const u=i/40;return i===40&&share===1?to:offAim(from,to,s,u*X,Y*u**LATE)});
 }
+// The arc joins the ends of the aim line, the one third and two thirds curves and the target. It draws itself from the aim line to the target when a hole opens and when a curve is let go.
+let arcEnds=[],sweep=null,sweepFrame=0;
+const endsArc=(from,to,s)=>Array.from({length:31},(_,i)=>i===30?to:offAim(from,to,s,...endAt(s,i/30)));
+function drawEnds(){
+ cancelAnimationFrame(sweepFrame);const now=performance.now(),u=sweep?Math.min(1,(now-sweep.at)/1100):1,on=u<1?u*u*(3-2*u):1,features=[];
+ for(const{t,c}of arcEnds){const k=sweep&&(!sweep.t||sweep.t===t)?on*30:30,n=Math.floor(k),line=c.slice(0,n+1);if(k>n)line.push(along(c[n],c[n+1],yards(c[n],c[n+1])*(k-n)));
+  if(line.length>1)features.push({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:line}});if(k<30)features.push({type:'Feature',properties:{},geometry:{type:'Point',coordinates:line.at(-1)}})}
+ map.getSource('ends').setData({type:'FeatureCollection',features});
+ if(u<1)sweepFrame=requestAnimationFrame(drawEnds);else sweep=null;
+}
+function sweepEnds(t){if(matchMedia('(prefers-reduced-motion:reduce)').matches||!arcEnds.some(e=>!t||e.t===t))return;sweep={t,at:performance.now()};drawEnds()}
 const curveName=(from,to,s,unit)=>{const yds=Math.max(1,Math.round(yards(from,to)*Math.sin(Math.abs(s.a))));return`${yds}${unit} ${s.a<0!==leftHanded?'draw':'fade'}`}; // aimed right of the target, a right-hander's ball turns left: a draw
 function drawShots(legs){
  const line=(k,c)=>({type:'Feature',properties:{k},geometry:{type:'LineString',coordinates:c}});
- map.getSource('shots').setData({type:'FeatureCollection',features:legs.flatMap(l=>{const s=l.t.shape;return s?[line('target',[l.a,l.b]),line('aim',[l.a,aimPoint(l.a,l.b,s,1)]),line('part',flight(l.a,l.b,s,1/3)),line('part',flight(l.a,l.b,s,2/3)),line('flight',flight(l.a,l.b,s))]:[line('flight',[l.a,l.b])]})});
+ map.getSource('shots').setData({type:'FeatureCollection',features:legs.flatMap(l=>{const s=l.t.shape;return s?[line('target',[l.a,l.b]),line('aim',[l.a,aimPoint(l.a,l.b,s)]),line('part',flight(l.a,l.b,s,1/3)),line('part',flight(l.a,l.b,s,2/3)),line('flight',flight(l.a,l.b,s))]:[line('flight',[l.a,l.b])]})});
+ arcEnds=legs.flatMap(l=>l.t.shape?[{t:l.t,c:endsArc(l.a,l.b,l.t.shape)}]:[]);drawEnds();
  for(const a of[bends,bendTags])while(a.length>legs.length)a.pop().remove();
  while(bends.length<legs.length){const b=el('button',{className:'bend',title:'Drag sideways to shape this shot'},el('i'));bends.push(new maplibregl.Marker({element:b}).setLngLat(legs[0].a).addTo(map))}
  while(bendTags.length<legs.length)bendTags.push(new maplibregl.Marker({element:el('div',{className:'bend-tag'})}).setLngLat(legs[0].a).addTo(map));
  legs.forEach((l,i)=>{const s=l.t.shape,b=bends[i].getElement(),t=bendTags[i].getElement();
-  bends[i].setLngLat(s?aimPoint(l.a,l.b,s):offLine(l.a,l.b,.5,0));b.classList.toggle('on',!!s);
+  b.classList.toggle('on',!!s);
   b.setAttribute('aria-label',(s?`Aim point, ${curveName(l.a,l.b,s,' yard')}`:'Straight shot')+`. Drag it sideways, or use the left and right arrow keys, to shape ${i===legs.length-1?'the shot to the green':i?`shot ${i+1}`:'the drive'}.${s?' Press Delete for a straight shot.':''}`);
   b.onkeydown=e=>{const step={ArrowLeft:1,ArrowRight:-1}[e.key];if(!step&&!(s&&['Delete','Backspace'].includes(e.key)))return;e.preventDefault();e.stopPropagation();
-   const now=l.t.shape,n=step?Math.round((now?.a||0)*180/Math.PI*2+step)/2:0;setBend(l.t,n?{t:now?.t||.5,a:Math.max(-MAX_BEND,Math.min(MAX_BEND,n*Math.PI/180))}:null)};
+   const now=l.t.shape,n=step?Math.round((now?.a||0)*180/Math.PI*2+step)/2:0;setBend(l.t,n?{t:now?.t||.8,a:Math.max(-MAX_BEND,Math.min(MAX_BEND,n*Math.PI/180))}:null);sweepEnds(l.t)};
   t.hidden=!s;if(s)t.textContent=curveName(l.a,l.b,s,' yd')});
 }
 function setBend(p,s){p.shape=s?{t:+s.t.toFixed(2),a:+s.a.toFixed(4)}:null;plan.moved=true;plans.set(planKey(),plan);measure()}
-// Names each curve beside its middle, on the far side of the target line from the aim point, and hides the grip on shots too short on screen to hold one.
+// Puts the grip four fifths of the way to the target, or nearer the start when they would touch, with the name of the curve beside it, on the side away from the target line.
+// A straight shot too short on screen to hold a grip shows none.
+const gripAt=L=>Math.max(.5,Math.min(.8,1-46/L));
 function placeBends(){
  const pts=starts();
  plan.pts.forEach(({at:to,shape:s},i)=>{const from=pts[i],p=map.project(from),q=map.project(to),L=Math.hypot(q.x-p.x,q.y-p.y)||1;
-  if(!bends[i])return;bends[i].getElement().hidden=!s&&L<110;if(!s)return;
-  const e=bendTags[i].getElement(),side=Math.sign(s.a),ux=(q.x-p.x)/L,uy=(q.y-p.y)/L,push=Math.abs(uy)*e.offsetWidth/2+Math.abs(ux)*e.offsetHeight/2+7;
-  bendTags[i].setLngLat(offLine(from,to,.5,0)).setOffset([-uy*side*push,ux*side*push])});
+  if(!bends[i])return;bends[i].getElement().hidden=!s&&L<110;bends[i].setLngLat(offLine(from,to,gripAt(L),s?gripAt(L)*Math.tan(s.a):0));if(!s)return;
+  const e=bendTags[i].getElement(),side=-Math.sign(s.a),ux=(q.x-p.x)/L,uy=(q.y-p.y)/L,push=Math.abs(uy)*e.offsetWidth/2+Math.abs(ux)*e.offsetHeight/2+16;
+  bendTags[i].setLngLat(bends[i].getLngLat()).setOffset([-uy*side*push,ux*side*push])});
 }
 // The shot whose line (its aim line, once shaped) is under a spot on screen, if any, and how far off the line the spot is.
 function legUnder(x,y,reach){
  if(!plan)return null;const pts=starts();let best=null;
- plan.pts.forEach(({at:to,shape:s},i)=>{const c=[pts[i],s?aimPoint(pts[i],to,s,1):to].map(p=>map.project(p));
+ plan.pts.forEach(({at:to,shape:s},i)=>{const c=[pts[i],s?aimPoint(pts[i],to,s):to].map(p=>map.project(p));
   for(let j=1;j<c.length;j++){const a=c[j-1],b=c[j],X=b.x-a.x,Y=b.y-a.y,t=Math.max(0,Math.min(1,((x-a.x)*X+(y-a.y)*Y)/(X*X+Y*Y||1))),px=a.x+X*t,py=a.y+Y*t,d=Math.hypot(px-x,py-y);if(d<=reach&&(!best||d<best.d))best={i,d,dx:x-px,dy:y-py}}});
  return best;
 }
@@ -321,11 +341,11 @@ function bendTo(x,y,mx=x,my=y){ // the aim point, and the pointer that holds it
  const{t,from,to}=bending,p=map.project(from),q=map.project(to),X=q.x-p.x,Y=q.y-p.y,L=Math.hypot(X,Y)||1,ax=((x-p.x)*X+(y-p.y)*Y)/L,off=((y-p.y)*X-(x-p.x)*Y)/L; // off: pixels right of the line, on screen
  if(Math.min(Math.abs(off),Math.abs((my-p.y)*X-(mx-p.x)*Y)/L)<(bending.touch?6:4)){if(t.shape)setBend(t,null);return} // back over the line: straight
  const a=Math.max(-MAX_BEND,Math.min(MAX_BEND,-Math.atan2(off,Math.max(ax,L*.12))));
- setBend(t,{t:Math.max(.12,Math.min(1,Math.hypot(Math.max(ax,0),off)/L)),a});
+ setBend(t,{t:.8,a});
 }
 const bendMove=e=>{if(e.touches&&e.touches.length!==1){stopBend();return}const t=e.touches?e.touches[0]:e,o=map.getContainer().getBoundingClientRect();const x=t.clientX-o.left,y=t.clientY-o.top;
  if(!bending.going&&Math.hypot(x-bending.x,y-bending.y)<4)return;bending.going=true;bendTo(x-bending.dx,y-bending.dy,x,y)};
-function stopBend(){if(!bending)return;bending=null;document.body.classList.remove('bending');for(const n of['mousemove','touchmove'])removeEventListener(n,bendMove);for(const n of['mouseup','touchend','touchcancel','blur'])removeEventListener(n,stopBend)}
+function stopBend(){if(!bending)return;const{t,going}=bending;bending=null;if(going&&t.shape)sweepEnds(t);document.body.classList.remove('bending');for(const n of['mousemove','touchmove'])removeEventListener(n,bendMove);for(const n of['mouseup','touchend','touchcancel','blur'])removeEventListener(n,stopBend)}
 function startBend(e){
  if(bending||!plan||e.originalEvent.button>0||e.originalEvent.touches?.length>1)return;
  const at=e.originalEvent.target,grip=at.closest?.('.bend');if(!grip&&at!==map.getCanvas())return;
@@ -400,6 +420,8 @@ function placeTags(){
  for(const e of document.querySelectorAll('#menu,#tools,#bar,#card,.maplibregl-ctrl-group')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,300])}
  for(const e of box.querySelectorAll('.arc-tag,.hole,.bend-tag,.bend.on i')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,e.classList.contains('hole')?25:130])}
  for(const p of pts)blocks.push([p.x-15,p.y-15,p.x+15,p.y+15,80]);
+ const lines=pts.slice(1).map((b,i)=>[pts[i],b]);
+ plan.pts.forEach((t,i)=>{if(t.shape){const[a,b]=[starts()[i],t.at],c=endsArc(a,b,t.shape).filter((_,k)=>k%10===0).map(p=>map.project(p));lines.push([pts[i],c[0]],[c[0],c[1]],[c[1],c[2]],[c[2],c[3]])}});
  tags.forEach((t,i)=>{
   const e=t.getElement(),w=e.offsetWidth,h=e.offsetHeight,p=pts[i+1],inView=p.x>0&&p.y>0&&p.x<W&&p.y<H;
   const spots=SIDES.map(([sx,sy],k)=>{
@@ -408,7 +430,7 @@ function placeTags(){
    const l=x-w/2-3,r=x+w/2+3,u=y-h/2-3,d=y+h/2+3;let cost=k*2;
    for(const[a,b,c,f,bad]of blocks)if(a<r&&c>l&&b<d&&f>u)cost+=bad;
    cost+=4*(Math.max(0,-l)+Math.max(0,r-W)+Math.max(0,-u)+Math.max(0,d-H));
-   for(let j=1;j<pts.length;j++){const a=pts[j-1],b=pts[j],L=Math.hypot(b.x-a.x,b.y-a.y),n=Math.min(200,Math.ceil(L/6));for(let m=0;m<=n;m++){const X=a.x+(b.x-a.x)*m/n,Y=a.y+(b.y-a.y)*m/n;if(X>l&&X<r&&Y>u&&Y<d)cost+=Math.min(12,L/n)}}
+   for(const[a,b]of lines){const L=Math.hypot(b.x-a.x,b.y-a.y),n=Math.min(200,Math.ceil(L/6));for(let m=0;m<=n;m++){const X=a.x+(b.x-a.x)*m/n,Y=a.y+(b.y-a.y)*m/n;if(X>l&&X<r&&Y>u&&Y<d)cost+=Math.min(12,L/n)}}
    return{k,x,y,cost,box:[l,u,r,d,400]}});
   let best=spots.reduce((a,b)=>b.cost<a.cost?b:a);const was=spots[t.side];if(was&&was.cost<best.cost+15)best=was;
   t.side=best.k;blocks.push(best.box);t.setOffset([best.x-p.x,best.y-p.y]);
@@ -890,7 +912,7 @@ map.on('load',async()=>{
  }catch{status('The course list did not load. Reload the page to try again.');return}
  map.addSource('county',{type:'image',url:new URL('img/county.jpg',location.href).href,coordinates:corners([-122.8,47.0,-121.5,47.92])});
  map.addLayer({id:'county',type:'raster',source:'county'});
- map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
+ map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('ends',{type:'geojson',data:empty});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
  map.addSource('topo',{type:'geojson',data:empty,tolerance:.2});
  const only=s=>{const k=RANKS.indexOf(s),own=['==',['%',['get','ft'],s],0];return k?['all',own,['!=',['%',['get','ft'],RANKS[k-1]],0]]:own}; // lines whose widest spacing is s
  map.addLayer({id:'under-elev',type:'background',layout:{visibility:'none'}}); // keeps the photo and rendering below the elevation colors
@@ -916,7 +938,9 @@ map.on('load',async()=>{
  map.addLayer({id:'shots-target',type:'line',source:'shots',filter:shot('target'),paint:{'line-color':'#fff','line-width':1.75,'line-opacity':.9,'line-dasharray':[1.5,2.5]}});
  map.addLayer({id:'shots-aim-edge',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':'#10261d','line-width':5,'line-opacity':.45}});map.addLayer({id:'shots-aim',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':'#ff9be3','line-width':2.5}});
  map.addLayer({id:'shots-part-edge',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':2.5,'line-opacity':.35}});map.addLayer({id:'shots-part',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':'#ff9be3','line-width':1.1}});
+ map.addLayer({id:'ends-edge',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':4.5,'line-opacity':.4}});map.addLayer({id:'ends',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':'#ff9be3','line-width':2}});
  map.addLayer({id:'shots-edge',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':6,'line-opacity':.55}});map.addLayer({id:'shots',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#fff','line-width':3}});
+ map.addLayer({id:'ends-ball',type:'circle',source:'ends',filter:['==',['geometry-type'],'Point'],paint:{'circle-radius':5,'circle-color':'#fff','circle-stroke-color':'#ff9be3','circle-stroke-width':2.5}});
  setTimeout(()=>document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show'),innerWidth<=760?0:6000); // credits fold into the i button
  status('');route();addEventListener('hashchange',route);
 });
