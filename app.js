@@ -197,7 +197,7 @@ function heightAt(p){
 }
 function loadGround(){const c=course;if(ground?.id!==c.id)renderHole.load(c.id).then(s=>{if(c===course){ground={id:c.id,s};if(plan)measure()}}).catch(()=>{})} // without it, shots just show no height
 function measure(){
- const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level',plan.shape[l.k]&&curveName(l.a,l.b,plan.shape[l.k],' ft')].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
+ const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level',plan.shape[l.k]&&curveName(l.a,l.b,plan.shape[l.k],' yd')].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
  const pts=[plan.tee,plan.drive,plan.green].filter(Boolean);
  const legs=pts.slice(1).map((p,i)=>({k:pts.length===3&&!i?'drive':'green',a:pts[i],b:p,d:Math.round(yards(pts[i],p)),up:upTo(pts[i],p)}));
  for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d}
@@ -227,7 +227,7 @@ function flight(from,to,s,share=1){
  if(!s)return[from,to];
  return Array.from({length:41},(_,i)=>{const u=i/40,x=u*Math.cos(s.a),y=share*Math.sin(s.a)*u**LATE;return i===40&&share===1?to:offLine(from,to,x*Math.cos(s.a)+y*Math.sin(s.a),x*Math.sin(s.a)-y*Math.cos(s.a))});
 }
-const curveName=(from,to,s,unit)=>{const ft=Math.round(yards(from,to)*Math.sin(Math.abs(s.a))*3);return`${ft}${unit} ${s.a<0!==leftHanded?'draw':'fade'}`}; // aimed right of the target, a right-hander's ball turns left: a draw
+const curveName=(from,to,s,unit)=>{const yds=Math.max(1,Math.round(yards(from,to)*Math.sin(Math.abs(s.a))));return`${yds}${unit} ${s.a<0!==leftHanded?'draw':'fade'}`}; // aimed right of the target, a right-hander's ball turns left: a draw
 function drawShots(legs){
  const line=(k,c)=>({type:'Feature',properties:{k},geometry:{type:'LineString',coordinates:c}});
  map.getSource('shots').setData({type:'FeatureCollection',features:legs.flatMap(l=>{const s=plan.shape[l.k];return s?[line('target',[l.a,l.b]),line('aim',[l.a,aimPoint(l.a,l.b,s,1)]),line('part',flight(l.a,l.b,s,1/3)),line('part',flight(l.a,l.b,s,2/3)),line('flight',flight(l.a,l.b,s))]:[line('flight',[l.a,l.b])]})});
@@ -235,10 +235,10 @@ function drawShots(legs){
  while(bendTags.length<legs.length)bendTags.push(new maplibregl.Marker({element:el('div',{className:'bend-tag'})}).setLngLat(legs[0].a).addTo(map));
  legs.forEach((l,i)=>{const s=plan.shape[l.k],b=bends[i].getElement(),t=bendTags[i].getElement();
   bends[i].setLngLat(s?aimPoint(l.a,l.b,s):offLine(l.a,l.b,.5,0));b.classList.toggle('on',!!s);
-  b.setAttribute('aria-label',(s?`Aim point, ${curveName(l.a,l.b,s,' foot')}`:'Straight shot')+`. Drag it sideways, or use the left and right arrow keys, to shape ${l.k==='drive'?'the drive':'the shot to the green'}.${s?' Press Delete for a straight shot.':''}`);
+  b.setAttribute('aria-label',(s?`Aim point, ${curveName(l.a,l.b,s,' yard')}`:'Straight shot')+`. Drag it sideways, or use the left and right arrow keys, to shape ${l.k==='drive'?'the drive':'the shot to the green'}.${s?' Press Delete for a straight shot.':''}`);
   b.onkeydown=e=>{const step={ArrowLeft:1,ArrowRight:-1}[e.key];if(!step&&!(s&&['Delete','Backspace'].includes(e.key)))return;e.preventDefault();e.stopPropagation();
    const now=plan.shape[l.k],n=step?Math.round((now?.a||0)*180/Math.PI*2+step)/2:0;setBend(l.k,n?{t:now?.t||.5,a:Math.max(-MAX_BEND,Math.min(MAX_BEND,n*Math.PI/180))}:null)};
-  t.hidden=!s;if(s)t.textContent=curveName(l.a,l.b,s,"'")});
+  t.hidden=!s;if(s)t.textContent=curveName(l.a,l.b,s,' yd')});
 }
 function setBend(k,s){if(s)plan.shape[k]={t:+s.t.toFixed(2),a:+s.a.toFixed(4)};else delete plan.shape[k];plan.moved=true;plans.set(planKey(),plan);measure()}
 // Names each curve beside its middle, on the far side of the target line from the aim point, and hides the grip on shots too short on screen to hold one.
