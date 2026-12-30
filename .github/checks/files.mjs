@@ -10,7 +10,7 @@ const json=path=>{try{return JSON.parse(readFileSync(path,'utf8'))}catch(e){prob
 const point=p=>Array.isArray(p)&&p.length===2&&p[0]>-123&&p[0]<-121&&p[1]>46.9&&p[1]<48;
 
 // Scripts parse
-for(const file of['app.js','render.js','contour.js']){
+for(const file of['app.js','render.js','contour.js','account.js']){
   try{execFileSync(process.execPath,['--check',file],{stdio:'pipe'})}catch(e){problems.push(`${file} does not parse:\n${e.stderr}`)}
 }
 
@@ -25,6 +25,12 @@ for(const [,url] of html.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)="(
 // Map data credits stay on the map
 const app=readFileSync('app.js','utf8');
 for(const credit of['openstreetmap.org/copyright','OpenStreetMap contributors','Overture Maps Foundation','USGS'])check(app.includes(credit),`app.js: the map credit "${credit}" is missing`);
+
+// Clerk: account.js holds a publishable key or nothing, and no tracked file holds a secret key. This repository is public.
+const key=readFileSync('account.js','utf8').match(/^const CLERK_KEY='(.*)';$/m)?.[1];
+check(key!==undefined,"account.js: the CLERK_KEY line is missing");
+check(!key||(/^pk_(test|live)_[\w=-]+$/.test(key)&&/^[a-z0-9.-]+\$$/.test(Buffer.from(key.split('_')[2],'base64').toString())),'account.js: CLERK_KEY is not a Clerk publishable key (pk_test_… or pk_live_…)');
+try{const found=execFileSync('git',['grep','-lIE','sk_(test|live)_[A-Za-z0-9]{10}'],{encoding:'utf8'}).trim();problems.push(`Clerk secret key found in ${found}. Remove it and roll the key in the Clerk dashboard`)}catch(e){if(e.status!==1)throw e}
 
 // Courses, holes and the files each course loads
 const courses=json('courses.json')??[];
