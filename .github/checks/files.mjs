@@ -2,6 +2,7 @@
 import {execFileSync} from 'node:child_process';
 import {existsSync,readFileSync,statSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {syncProblems} from './sync.mjs';
 
 process.chdir(fileURLToPath(new URL('../..',import.meta.url)));
 const problems=[];
@@ -10,7 +11,7 @@ const json=path=>{try{return JSON.parse(readFileSync(path,'utf8'))}catch(e){prob
 const point=p=>Array.isArray(p)&&p.length===2&&p[0]>-123&&p[0]<-121&&p[1]>46.9&&p[1]<48;
 
 // Scripts parse
-for(const file of['app.js','render.js','contour.js','account.js']){
+for(const file of['app.js','render.js','contour.js','account.js','sync.js']){
   try{execFileSync(process.execPath,['--check',file],{stdio:'pipe'})}catch(e){problems.push(`${file} does not parse:\n${e.stderr}`)}
 }
 
@@ -63,6 +64,8 @@ for(const f of execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0
   check(size<=25e6,`${f} is ${(size/1e6).toFixed(1)} MB; keep files under 25 MB`);
 }
 check(total<=900e6,`The site is ${Math.round(total/1e6)} MB; GitHub Pages allows 1 GB`);
+
+problems.push(...await syncProblems());
 
 if(problems.length){console.error(problems.map(p=>`✗ ${p}`).join('\n'));process.exit(1)}
 console.log(`✓ ${courses.length} courses, ${holes} holes, ${Math.round(total/1e6)} MB`);

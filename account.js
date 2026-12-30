@@ -19,6 +19,9 @@ const CLERK_KEY='pk_test_Y29ycmVjdC1odW1wYmFjay00NTE1LmNsZXJrLmFjY291bnRzLmRldiQ
   if(who&&!shown)Clerk.mountUserButton(user,{showName:true});
   if(!who&&shown)Clerk.unmountUserButton(user);
   shown=!!who;
+  // Clerk keeps the person's clubs, plans, settings and favorites as "unsafe metadata": only they can read it through this page, and they can change it, which is fine for their own data.
+  if(who)accountSync.start(who.id,{read:async()=>{await Clerk.user.reload();return Clerk.user.unsafeMetadata},patch:changes=>Clerk.user.updateMetadata({unsafeMetadata:changes})});
+  else accountSync.stop();
  });
  signIn.onclick=()=>Clerk.openSignIn({withSignUp:true,fallbackRedirectUrl:location.href,signUpFallbackRedirectUrl:location.href}); // back to the same hole
 })();
