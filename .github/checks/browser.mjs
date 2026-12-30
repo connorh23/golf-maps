@@ -10,7 +10,7 @@ const CLERK_HOST='clerk.example.com',KEY_LINE=/^const CLERK_KEY='.*';$/m;
 const FAKE_KEY='pk_test_'+Buffer.from(CLERK_HOST+'$').toString('base64');
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
-const TYPES={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'};
+const TYPES={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
   const path=decodeURIComponent(new URL(req.url,'http://x').pathname);
   if(path==='/favicon.ico')return res.writeHead(204).end();

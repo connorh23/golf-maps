@@ -1,4 +1,4 @@
-# golf-maps
+# Dogleg
 
 Interactive maps of King County, WA golf courses. This is a static site with no build step: open `index.html` through any web server, for example `python3 -m http.server`.
 
@@ -9,6 +9,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `geo/`, `topo/`: course shapes and contour data
 - `img/`, `scene/`: aerial photos and data for the rendered view
 - `topo/<id>-sample.json`, `scene/<id>-sample.png`: the terrain around the course's three `sample` holes, for people without Pro. `tools/build.mjs` makes these too. The app uses them once the `pro` switch is on.
+- `brand/`: the Dogleg logo, icons and link preview picture. The colors are at the top of the styles in `index.html`: emerald `#00805a`, orange `#de7348` and ink `#06231a`, with blue `#3c5697` in the logo. The font is Archivo.
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
 - `limits.js`: what guests, free accounts and Pro get, and the switches that turn it on
 - `tiers.js`, `tiers.css`: the locks, limit windows, sign-up notes and Your data page
