@@ -51,13 +51,13 @@ async function visit(size,label){
   await until(`hole ${hole.n} with its shot markers`,n=>document.body.innerText.includes('Hole '+n)&&document.querySelectorAll('.maplibregl-marker').length>=2,hole.n);
   await until('the hole to finish loading',loaded);
   await page.$eval('.bend',b=>{b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))});
-  await until('a shaped shot',()=>/\d+ ft (draw|fade)/.test(document.getElementById('shots').textContent));
+  await until('a shaped shot',()=>/\d+ yd (draw|fade)/.test(document.getElementById('shots').textContent));
   await page.$eval('#save',b=>b.click());
   await page.$eval('#fav',b=>b.click());
   await page.reload({waitUntil:'load'});
   await until('the favorite hole in the list',name=>[...document.querySelectorAll('#list b')].some(b=>b.textContent===name),`${course.name}, hole ${hole.n}`);
   await until('the saved plan to load again',()=>document.getElementById('save').textContent.includes('Saved'));
-  await until('the saved shot shape',()=>/\d+ ft (draw|fade)/.test(document.getElementById('shots').textContent));
+  await until('the saved shot shape',()=>/\d+ yd (draw|fade)/.test(document.getElementById('shots').textContent));
   await until('the hole to finish loading',loaded);
   await page.evaluate(()=>localStorage.clear());
   await until('the rendered view',()=>document.getElementById('art').getAttribute('aria-pressed')==='true'&&document.getElementById('load').hidden);
