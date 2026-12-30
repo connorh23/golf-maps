@@ -161,17 +161,17 @@ function startPoints(h,tee){
  if(h.par>=5&&out[0]){const from=out[0],left=yards(from,h.green),next=inBag().find(c=>c!==teeClub())?.yds||driver;out.push(fairwaySpot(h,from,lineAhead(h.line,from),Math.min(next,Math.max(left/2,left-100))))}
  return out.filter(Boolean);
 }
-// A plan is {tee, pts, note, moved}. pts are the points the shots are aimed at, in order, the last one normally on the green. Each is {at, shape, aim}, with the shape of the shot that ends there and what its player aims at: aim is {at, name}, both optional.
-// Saved plans hold the first of several as `drive`, the last as `green` and any between as `mid`. Their shapes and `aims` go by the same names, with m0, m1 and so on for the ones between.
+// A plan is {tee, pts, note, moved}. pts are the points the shots are aimed at, in order, the last one normally on the green. Each is {at, shape, aim, card}, with the shape of the shot that ends there and what its player aims at: aim is {at, name}, both optional. card is where its card was dragged to.
+// Saved plans hold the first of several as `drive`, the last as `green` and any between as `mid`. Their shapes, `aims` and `cards` go by the same names, with m0, m1 and so on for the ones between.
 const MAX_PTS=8,NAME_MAX=24,shapeKey=(i,n)=>i===n-1?'green':i?'m'+(i-1):'drive';
-function targetsOf(s){const l=[s.drive,...(Array.isArray(s.mid)&&s.drive&&s.mid.every(isPoint)?s.mid.slice(0,MAX_PTS-2):[]),s.green].filter(Boolean);return l.map((at,i)=>({at,shape:goodShape(s.shape?.[shapeKey(i,l.length)]),aim:goodAim(s.aims?.[shapeKey(i,l.length)])}))}
+function targetsOf(s){const l=[s.drive,...(Array.isArray(s.mid)&&s.drive&&s.mid.every(isPoint)?s.mid.slice(0,MAX_PTS-2):[]),s.green].filter(Boolean);return l.map((at,i)=>({at,shape:goodShape(s.shape?.[shapeKey(i,l.length)]),aim:goodAim(s.aims?.[shapeKey(i,l.length)]),card:isPoint(s.cards?.[shapeKey(i,l.length)])?s.cards[shapeKey(i,l.length)]:null}))}
 function goodAim(a){const o={};if(isPoint(a?.at))o.at=a.at;if(typeof a?.name==='string'&&a.name.trim())o.name=a.name.trim().slice(0,NAME_MAX);return o.at||o.name?o:null}
 const starts=()=>[plan.tee,...plan.pts.map(t=>t.at)]; // where each shot starts, then the end of the last
 const planKey=()=>course.id+'/'+sub+'/'+hole.n;
 function freshPlan(h){const s=savedAt(h);if(s)return{tee:startOf(h,s.tee),pts:targetsOf(s),note:s.note||'',moved:false};const tee=teeSpot(h);return{tee,pts:[...startPoints(h,tee),h.green].map(at=>({at,shape:null})),note:'',moved:false}}
 // A new driver distance places the points short of the green again. Points that were added or taken away stay so.
 function replace(h,p){const f=startPoints(h,p.tee),n=p.pts.length-1;if(n)f.slice(0,n===f.length?n:1).forEach((at,i)=>p.pts[i].at=at);p.stale=false}
-function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();map.getSource('trees').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
+function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();map.getSource('trees').setData(empty);map.getSource('leash').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
 function drawPlan(){
  clearPlan();$('clubs').hidden=!hole;$('reset').hidden=true;drawSave();if(!hole){$('shots').textContent='';return}
  loadGround();
@@ -303,13 +303,28 @@ function drawTrees(legs){
 }
 // The card beside a target. Closed, it shows the club and how far the shot plays, an orange dot for a curve, and a red or amber outline for trees.
 // Pressing it opens a scorecard with a name for every number. The switch in the Layers menu keeps all cards open; each card can still be closed by hand.
+// A card finds its own place beside the target until it is dragged. Then its middle stays where it was dropped on the ground, kept as `card` on the point, with a line to the
+// target. Dropping it on its target, or Delete, lets it find its own place again.
 let keepCards=false;const readCards=()=>{try{keepCards=localStorage.getItem('cards')==='open'}catch{}};readCards();
 const CURVE='<svg width="18" height="11" viewBox="0 0 18 11" aria-hidden="true"><path d="M1.5 9C6 1 12 1 16.5 9"/></svg>';
 function newCard(){
  const e=el('button',{className:'yds',type:'button'}),m=new maplibregl.Marker({element:e});m.open=keepCards;
- e.onclick=x=>{if(placing)return;x.stopPropagation();m.open=!m.open;fillCard(m);placeTags()};e.ondblclick=x=>x.stopPropagation();
+ const pin=at=>{const t=m.leg.t;t.card=at;m.setLngLat(at||t.at);plan.moved=true;plans.set(planKey(),plan);drawSave();placeTags();drawLeash()};
+ const middle=()=>{const b=map.getContainer().getBoundingClientRect(),c=e.getBoundingClientRect();return[c.left+c.width/2-b.left,c.top+c.height/2-b.top]};
+ const put=(x,y)=>{const b=map.getContainer();pin(map.unproject([Math.max(20,Math.min(b.clientWidth-20,x)),Math.max(20,Math.min(b.clientHeight-20,y))]).toArray())};
+ let hold=null,dragged=false;for(const n of['mousedown','touchstart'])e.addEventListener(n,x=>{if(!placing)x.stopPropagation()},{passive:true}); // the map stays still under a card being dragged
+ e.onpointerdown=x=>{dragged=false;if(placing||hold||x.button>0)return;const[cx,cy]=middle();hold={id:x.pointerId,x:x.clientX,y:x.clientY,dx:cx-x.clientX,dy:cy-x.clientY,far:x.pointerType==='mouse'?4:9};e.setPointerCapture(x.pointerId)};
+ e.onpointermove=x=>{if(x.pointerId!==hold?.id||!plan||!tags.includes(m))return;if(!dragged&&Math.hypot(x.clientX-hold.x,x.clientY-hold.y)<hold.far)return;dragged=true;e.classList.add('held');put(x.clientX+hold.dx,x.clientY+hold.dy)};
+ e.onpointerup=e.onpointercancel=x=>{if(x.pointerId!==hold?.id)return;hold=null;e.classList.remove('held');if(!dragged||!plan||!tags.includes(m))return;
+  const[cx,cy]=middle(),p=map.project(m.leg.t.at);if(Math.abs(p.x-cx)<e.offsetWidth/2&&Math.abs(p.y-cy)<e.offsetHeight/2)pin(null)};
+ e.onkeydown=x=>{const d={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[x.key],back=m.leg.t.card&&['Delete','Backspace'].includes(x.key);if(!d&&!back)return;
+  x.preventDefault();x.stopPropagation();if(back)pin(null);else{const[cx,cy]=middle();put(cx+d[0]*10,cy+d[1]*10)}};
+ e.title='Press to open or close. Drag to move, and drop on the target to put it back.';
+ e.onclick=x=>{if(placing)return;x.stopPropagation();if(dragged){dragged=false;return}m.open=!m.open;fillCard(m);placeTags()};e.ondblclick=x=>x.stopPropagation();
  return m;
 }
+// Lines from the cards that were dragged to their targets.
+const drawLeash=()=>map.getSource('leash').setData({type:'FeatureCollection',features:(plan?.pts||[]).filter(t=>t.card).map(t=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[t.card,t.at]}}))});
 function fillCard(m){
  const e=m.getElement(),l=m.leg,span=(c,...kids)=>el('span',{className:c},...kids),like=playsLike&&l.up!==null,club=tiers.clubs&&l.club,curve=l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd');
  const cell=(name,value,c='')=>span('cell '+c,span('name',...[name].flat()),span('num',value)),strip=(c,t)=>span('strip '+c,t);
@@ -329,7 +344,7 @@ function measure(){
  drawTrees(legs);drawShots(legs);
  while(tags.length>legs.length)tags.pop().remove();
  while(tags.length<legs.length)tags.push(newCard().setLngLat(legs[0].a).addTo(map));
- legs.forEach((l,i)=>{tags[i].setLngLat(l.b);tags[i].leg=l;fillCard(tags[i])});
+ legs.forEach((l,i)=>{tags[i].setLngLat(l.t.card||l.b);tags[i].leg=l;fillCard(tags[i])});drawLeash();
  $('shots').textContent=legs.length>1?`Start to driver point ${say(legs[0])}, then ${legs.slice(1).map((l,i)=>`${say(l)} to the ${pointName(i+1).toLowerCase()}`).join(', then ')}`:`Start to green point ${say(legs[0])}`;
  drawSave();drawRings();placeTags();
 }
@@ -484,8 +499,8 @@ function showPlanned(){drawList();drawBar();drawHoles()}
 function savePlan(drop=[]){
  readSaved();const stop=tiers.check(planKey(),[...saved.keys()].filter(k=>!drop.includes(k)));if(stop){tiers.stopSave(stop,draft());return}
  const gone=drop.filter(k=>saved.has(k)).map(k=>[k,saved.get(k)]);
- const{tee,pts,note}=plan,key=planKey(),n=pts.length,shape=Object.fromEntries(pts.flatMap((t,i)=>t.shape?[[shapeKey(i,n),t.shape]]:[])),aims=Object.fromEntries(pts.flatMap((t,i)=>{const a=goodAim({at:isFar(t)?t.aim.at.map(x=>+x.toFixed(6)):null,name:t.aim?.name});return a?[[shapeKey(i,n),a]]:[]}));
- if(!keepSaved(m=>{for(const k of drop)m.delete(k);m.set(key,{...m.get(key),tee,drive:n>1?pts[0].at:null,mid:n>2?pts.slice(1,-1).map(t=>t.at):undefined,green:pts[n-1].at,note:note.trim(),at:Date.now(),shape:Object.keys(shape).length?shape:undefined,aims:Object.keys(aims).length?aims:undefined})})){status('The plan could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000);return}
+ const{tee,pts,note}=plan,key=planKey(),n=pts.length,shape=Object.fromEntries(pts.flatMap((t,i)=>t.shape?[[shapeKey(i,n),t.shape]]:[])),aims=Object.fromEntries(pts.flatMap((t,i)=>{const a=goodAim({at:isFar(t)?t.aim.at.map(x=>+x.toFixed(6)):null,name:t.aim?.name});return a?[[shapeKey(i,n),a]]:[]})),cards=Object.fromEntries(pts.flatMap((t,i)=>t.card?[[shapeKey(i,n),t.card.map(x=>+x.toFixed(6))]]:[]));
+ if(!keepSaved(m=>{for(const k of drop)m.delete(k);m.set(key,{...m.get(key),tee,drive:n>1?pts[0].at:null,mid:n>2?pts.slice(1,-1).map(t=>t.at):undefined,green:pts[n-1].at,note:note.trim(),at:Date.now(),shape:Object.keys(shape).length?shape:undefined,aims:Object.keys(aims).length?aims:undefined,cards:Object.keys(cards).length?cards:undefined})})){status('The plan could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000);return}
  plans.delete(key);plan.note=note.trim();plan.moved=false;showPlanned();drawSave();tiers.saved();return gone;
 }
 const draft=()=>({key:planKey(),tee:plan.tee,pts:plan.pts,note:plan.note});
@@ -543,8 +558,9 @@ function placeTags(){
   cost+=4*(Math.max(0,-l)+Math.max(0,r-W)+Math.max(0,-u)+Math.max(0,d-H));
   for(const[a,b]of lines){const L=Math.hypot(b.x-a.x,b.y-a.y),n=Math.min(200,Math.ceil(L/6));for(let m=0;m<=n;m++){const X=a.x+(b.x-a.x)*m/n,Y=a.y+(b.y-a.y)*m/n;if(X>l&&X<r&&Y>u&&Y<d)cost+=Math.min(12,L/n)}}
   return{k,x,y,cost,box:[l,u,r,d,400]}};
+ for(const m of tags)if(m.leg.t.card){const e=m.getElement(),w=e.offsetWidth/2+3,h=e.offsetHeight/2+3,p=map.project(m.leg.t.card);m.setOffset([0,0]);blocks.push([p.x-w,p.y-h,p.x+w,p.y+h,400])}
  tags.forEach((t,i)=>{
-  const e=t.getElement(),w=e.offsetWidth,h=e.offsetHeight,p=pts[i+1],inView=p.x>0&&p.y>0&&p.x<W&&p.y<H;
+  if(t.leg.t.card)return;const e=t.getElement(),w=e.offsetWidth,h=e.offsetHeight,p=pts[i+1],inView=p.x>0&&p.y>0&&p.x<W&&p.y<H;
   const spots=SIDES.map(([sx,sy],k)=>{
    const flat=sx&&sy;let x=p.x+sx*(w/2+(flat?9:19)),y=p.y+sy*(h/2+(flat?13:19));
    if(inView){if(sy)x+=Math.max(-w/2,Math.min(w/2,Math.max(w/2+6,Math.min(W-w/2-6,x))-x));if(!sy)y+=Math.max(-h/2,Math.min(h/2,Math.max(h/2+6,Math.min(H-h/2-6,y))-y))}
@@ -1087,7 +1103,7 @@ map.on('load',async()=>{
  }catch{status('The course list did not load. Reload the page to try again.');return}
  map.addSource('county',{type:'image',url:new URL('img/county.jpg',location.href).href,coordinates:corners([-122.8,47.0,-121.5,47.92])});
  map.addLayer({id:'county',type:'raster',source:'county'});
- map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('ends',{type:'geojson',data:empty});map.addSource('trees',{type:'geojson',data:empty,tolerance:0});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
+ map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('ends',{type:'geojson',data:empty});map.addSource('leash',{type:'geojson',data:empty,tolerance:0});map.addSource('trees',{type:'geojson',data:empty,tolerance:0});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
  map.addSource('topo',{type:'geojson',data:empty,tolerance:.2});
  const only=s=>{const k=RANKS.indexOf(s),own=['==',['%',['get','ft'],s],0];return k?['all',own,['!=',['%',['get','ft'],RANKS[k-1]],0]]:own}; // lines whose widest spacing is s
  map.addLayer({id:'under-elev',type:'background',layout:{visibility:'none'}}); // keeps the photo and rendering below the elevation colors
@@ -1118,6 +1134,7 @@ map.on('load',async()=>{
  map.addLayer({id:'shots-aim-edge',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':'#06231a','line-width':7,'line-opacity':.85}});map.addLayer({id:'shots-aim',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':AIM,'line-width':3.5}});
  map.addLayer({id:'shots-reach-edge',type:'line',source:'shots',filter:shot('reach'),paint:{'line-color':'#06231a','line-width':5,'line-opacity':.7}});map.addLayer({id:'shots-reach',type:'line',source:'shots',filter:shot('reach'),paint:{'line-color':AIM,'line-width':2.25,'line-dasharray':[3,2.5]}});
  map.addLayer({id:'shots-part-edge',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':'#06231a','line-width':3,'line-opacity':.65}});map.addLayer({id:'shots-part',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':AIM,'line-width':1.1}});
+ map.addLayer({id:'leash-edge',type:'line',source:'leash',paint:{'line-color':'#fff','line-width':4.5,'line-opacity':.9}});map.addLayer({id:'leash',type:'line',source:'leash',paint:{'line-color':'#3c5697','line-width':2}});
  map.addLayer({id:'ends-edge',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':5.5,'line-opacity':.8}});map.addLayer({id:'ends',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':AIM,'line-width':2}});
  map.addLayer({id:'shots-edge',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':6,'line-opacity':.55}});map.addLayer({id:'shots',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#fff','line-width':3}});
  setTimeout(()=>document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show'),innerWidth<=760?0:6000); // credits fold into the i button
