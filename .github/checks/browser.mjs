@@ -43,6 +43,7 @@ async function visit(size,label){
     catch{throw Error(`${label}: timed out waiting for ${what}. Page status: "${await page.$eval('#load',e=>e.hidden?'':e.textContent).catch(()=>'')}"`)}
   };
   const loaded=()=>document.getElementById('load').hidden;
+  await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('hinted','1')}catch{}}); // the first-time hint takes room on the map
   await page.goto(base,{waitUntil:'load'});
   await until('the course list',names=>names.every(n=>document.body.textContent.includes(n)),courses.map(c=>c.name));
   if(files.length)throw Error(`${label}: the list alone loaded ${files}`);
@@ -189,8 +190,8 @@ async function safety(){
  const cut=await page.evaluate(()=>[...document.querySelectorAll('.yds:not(.open)')].filter(e=>{const r=document.createRange();r.selectNodeContents(e.querySelector('.num'));return r.getBoundingClientRect().right>e.getBoundingClientRect().right-3}).map(e=>e.textContent));
  if(cut.length)throw Error(`Safety: a shot card cuts off its text: ${cut}`);
  const fresh=await shots();if(/past your/.test(fresh))throw Error('Safety: a drive the player can hit is marked as out of reach');
- await page.$eval('.spot.drive',b=>{for(let i=0;i<20;i++)b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))});
- await until('the warning that a drive is out of reach',()=>/yds past your Driver/.test(document.getElementById('shots').textContent)&&document.querySelector('.yds.near .over'));
+ // One key press at a time, because how far each one moves the shot depends on the zoom, which may still be changing
+ await until('the warning that a drive is out of reach',()=>{if(/yds past your Driver/.test(document.getElementById('shots').textContent)&&document.querySelector('.yds.near .over'))return true;document.querySelector('.spot.drive').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))});
  await page.$eval('#plan-note',e=>{e.value='Miss left';e.dispatchEvent(new Event('input'))});const far=await shots();
  await page.reload({waitUntil:'load'});await on(2);await same('unsaved shots after a reload',far);
  if(await page.$eval('#plan-note',e=>e.value)!=='Miss left')throw Error('Safety: an unsaved note was lost in a reload');
@@ -206,12 +207,42 @@ async function safety(){
  await page.evaluate(()=>localStorage.clear());await page.close();
  console.log('✓ Safety');
 }
+// Finding your way around: the hole row, the first-time hint, names for screen readers, keyboard focus, and what happens when files do not load.
+async function ease(){
+ const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+ let broken=null;page.on('pageerror',e=>{if(!broken)problems.push(`Ease: ${e.message}`)});
+ await page.setRequestInterception(true);page.on('request',r=>broken?.test(r.url())?r.abort():r.continue());
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000},...a)}catch{throw Error(`Ease: timed out waiting for ${what}`)}};
+ const must=async(what,fn,...a)=>{if(!await page.evaluate(fn,...a))throw Error(`Ease: ${what}`)},press=s=>page.$eval(s,b=>b.click());
+ const again=()=>page.evaluate(()=>[...document.querySelectorAll('#toast button,#load button')].find(b=>b.textContent==='Try again').click());
+ broken=/maplibre-gl\.js/;await page.goto(base,{waitUntil:'load'});await until('the note that the map could not start',()=>/could not start/.test(document.getElementById('load').textContent)&&document.querySelector('#load button'));
+ broken=null;await Promise.all([page.waitForNavigation({waitUntil:'load'}),again()]);await until('the course list',()=>document.querySelectorAll('#list li').length>9);
+ await press('#menu');await must('opening the course list does not move the keyboard to it',()=>!!document.activeElement.closest('aside'));
+ broken=/courses\/druids-glen/;await page.evaluate(()=>[...document.querySelectorAll('#list button')].find(b=>/Druid/.test(b.textContent)).click());
+ await until('the note that a course did not load',()=>/did not load/.test(document.querySelector('#toast.bad')?.textContent));
+ broken=null;await again();await until('the course after trying again',()=>document.body.classList.contains('swipe')&&document.querySelectorAll('#holes button').length===18&&document.getElementById('load').hidden&&!document.querySelector('#toast.bad'));
+ await must('the hole row does not swipe, or hides the course',()=>{const h=document.getElementById('holes');return h.scrollWidth>h.clientWidth&&h.clientHeight<70&&document.getElementById('dock').getBoundingClientRect().top>innerHeight*.55});
+ await press('#all-holes');await must('All holes does not show every hole',()=>{const h=document.getElementById('holes');return h.scrollWidth<=h.clientWidth+1});
+ await page.evaluate(()=>{const b=document.querySelectorAll('#holes button')[1];b.focus();b.click()});await until('hole 2',()=>golfApp.at().key==='druids-glen/0/2'&&document.querySelectorAll('.yds').length);
+ await must('the keyboard is lost after picking a hole',()=>document.activeElement.id==='pick');
+ await must('the page title does not name the hole',()=>/^Hole 2, Druid's Glen/.test(document.title));
+ await must('the hole bar cuts off its text',()=>[...document.querySelectorAll('#pick *')].every(e=>e.scrollWidth<=e.clientWidth+1||getComputedStyle(e).display==='inline'));
+ await must('a marker has no name of its own',()=>![...document.querySelectorAll('.maplibregl-marker')].some(e=>e.getAttribute('aria-label')==='Map marker')&&!!document.querySelector('.maplibregl-marker[aria-label="Hole 1"]'));
+ await must('the first-time hint is missing',()=>!document.getElementById('hint').hidden&&/250/.test(document.getElementById('hint-bag').textContent));
+ await press('#hint-done');await page.reload({waitUntil:'load'});await until('hole 2 after a reload',()=>golfApp.at().key==='druids-glen/0/2'&&document.querySelectorAll('.yds').length);await must('the hint came back after it was closed',()=>document.getElementById('hint').hidden);
+ await page.evaluate(()=>document.querySelectorAll('.yds:not(.open)').forEach(e=>e.click()));
+ await until('open shot cards to be clear of the buttons and edges',()=>{const o=[...document.querySelectorAll('#menu,#layers,#bar')].map(e=>e.getBoundingClientRect());return[...document.querySelectorAll('.yds.open')].map(e=>e.getBoundingClientRect()).every(r=>r.left>=0&&r.right<=innerWidth&&!o.some(q=>q.left<r.right-3&&q.right>r.left+3&&q.top<r.bottom-3&&q.bottom>r.top+3))});
+ await press('#clubs-2');await page.$eval('#yds-0',e=>{e.value=900;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))});await must('a club distance out of range is not explained',()=>/Enter 10 to 400/.test(document.querySelector('#bag-list .limit').textContent)&&document.getElementById('yds-0').value==='250');
+ await page.evaluate(()=>localStorage.clear());await page.close();
+ console.log('✓ Ease');
+}
 try{
   await visit({width:1300,height:800},'Desktop');
   await visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone');
   await account();
   await tiers();
   await safety();
+  await ease();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();
 if(problems.length){console.error(problems.map(p=>`✗ ${p}`).join('\n'));process.exit(1)}

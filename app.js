@@ -7,6 +7,10 @@ const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const empty={type:'FeatureCollection',features:[]};
 let courses=[],county,ready=false,course=null,sub=0,hole=null,pins=[],marks=[],loads=0;
 
+// The library names every marker "Map marker" when it goes on the map. Keep the name it was given, and none on markers that only label a line.
+{const add=maplibregl.Marker.prototype.addTo;maplibregl.Marker.prototype.addTo=function(m){const e=this.getElement(),name=e.getAttribute('aria-label');add.call(this,m);name===null?e.removeAttribute('aria-label'):e.setAttribute('aria-label',name);return this}}
+// What is going on now goes in the small label. What went wrong goes in a note, with a button when trying again can help.
+const oops=(text,retry)=>tiers.say(text,{bad:true,ms:retry?0:9000,...(retry?{button:'Try again',run:retry}:{})});
 const status=t=>{$('load').hidden=!t;$('load').textContent=t||''};
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
 const corners=([w,s,e,n])=>[[w,n],[e,n],[e,s],[w,s]];
@@ -103,7 +107,7 @@ readFavs();
 const isFav=k=>!!favs[k]?.on;
 function setFav(k,on){
  readFavs();const before=favs;favs={...favs,[k]:{on,at:Date.now()}};
- try{localStorage.setItem('favorites',JSON.stringify(favs))}catch{favs=before;status('The favorite could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000)}
+ try{localStorage.setItem('favorites',JSON.stringify(favs))}catch{favs=before;oops('The favorite could not be saved. This browser is not letting the page store anything.')}
  drawFavs();
 }
 const drawFavs=()=>{const at=$('list').scrollTop;drawList(true);$('list').scrollTop=at;drawBar()};
@@ -190,7 +194,7 @@ function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.
 let opened=null; // which cards were open, so drawing the same hole again, as when its outlines arrive, does not close them
 function drawPlan(){
  const same=hole&&opened?.key===planKey();opened={key:hole?planKey():'',open:same?(tags.length?tags.map(m=>m.open):opened.open):[]};
- clearPlan();$('clubs').hidden=!hole;$('reset').hidden=true;drawSave();if(!hole){$('shots').textContent='';return}
+ clearPlan();$('clubs').hidden=$('clubs-2').hidden=!hole;$('reset').hidden=true;drawSave();if(!hole){$('shots').textContent='';return}
  loadGround();
  const key=planKey();plan=plans.get(key)||freshPlan(hole);
  if(plan.stale){replace(hole,plan);touch(key)}
@@ -232,7 +236,7 @@ function placePoints(){
     e.preventDefault();e.stopPropagation();const p=map.project(m.getLngLat());m.setLngLat(map.unproject([p.x+d[0]*4,p.y+d[1]*4]));moved();was=null;ringTimer=setTimeout(()=>aim(null),1200);hideArcs(2500);if(tee)stopPlacing()};
   }
   const b=m.getElement(),last=i===all.length-1;for(const[c,on]of[['tee',tee],['drive',!tee&&!last],['green',last]])b.classList.toggle(c,on);
-  b.setAttribute('aria-label',(tee?'Start':pointName(i-1))+'. Drag it, or use the arrow keys, to move it.');
+  b.setAttribute('aria-label',(tee?`Hole ${hole.n} start`:pointName(i-1))+'. Drag it, or use the arrow keys, to move it.');
  });
 }
 // While an aim point moves: arcs from where the shot starts, for the suggested club and for one club longer and shorter.
@@ -535,7 +539,7 @@ function savePlan(drop=[]){
  readSaved();const stop=tiers.check(planKey(),[...saved.keys()].filter(k=>!drop.includes(k)));if(stop){tiers.stopSave(stop,draft());return}
  const gone=drop.filter(k=>saved.has(k)).map(k=>[k,saved.get(k)]);
  const{tee,pts,note}=plan,key=planKey(),n=pts.length,shape=Object.fromEntries(pts.flatMap((t,i)=>t.shape?[[shapeKey(i,n),t.shape]]:[])),aims=Object.fromEntries(pts.flatMap((t,i)=>{const a=goodAim({at:isFar(t)?t.aim.at.map(x=>+x.toFixed(6)):null,name:t.aim?.name});return a?[[shapeKey(i,n),a]]:[]})),grips=Object.fromEntries(pts.flatMap((t,i)=>t.grip?[[shapeKey(i,n),t.grip]]:[])),cards=Object.fromEntries(pts.flatMap((t,i)=>t.card?[[shapeKey(i,n),t.card.map(x=>+x.toFixed(6))]]:[]));
- if(!keepSaved(m=>{for(const k of drop)m.delete(k);m.set(key,{...m.get(key),tee,drive:n>1?pts[0].at:null,mid:n>2?pts.slice(1,-1).map(t=>t.at):undefined,green:pts[n-1].at,note:note.trim(),at:Date.now(),shape:Object.keys(shape).length?shape:undefined,aims:Object.keys(aims).length?aims:undefined,cards:Object.keys(cards).length?cards:undefined,grips:Object.keys(grips).length?grips:undefined})})){status('The plan could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000);return}
+ if(!keepSaved(m=>{for(const k of drop)m.delete(k);m.set(key,{...m.get(key),tee,drive:n>1?pts[0].at:null,mid:n>2?pts.slice(1,-1).map(t=>t.at):undefined,green:pts[n-1].at,note:note.trim(),at:Date.now(),shape:Object.keys(shape).length?shape:undefined,aims:Object.keys(aims).length?aims:undefined,cards:Object.keys(cards).length?cards:undefined,grips:Object.keys(grips).length?grips:undefined})})){oops('The plan could not be saved. This browser is not letting the page store anything.');return}
  plans.delete(key);plan.note=note.trim();plan.moved=false;showPlanned();drawSave();tiers.saved();return gone;
 }
 const draft=()=>({key:planKey(),tee:plan.tee,pts:plan.pts,note:plan.note});
@@ -560,7 +564,7 @@ const readRings=()=>{try{const r=JSON.parse(localStorage.getItem('rings'));keepR
 const ringed=()=>plan?plan.pts.filter(t=>keepRings||aimed===t):[];
 function aim(t){if(aimed===t)return;aimed=t;drawRings();placeTags()}
 function drawRings(){
- const on=ringed();$('rings').hidden=$('plays').hidden=$('cards').hidden=!hole;$('cards').setAttribute('aria-pressed',keepCards);$('plays').setAttribute('aria-pressed',playsLike&&terrainAt());$('rings').setAttribute('aria-pressed',keepRings);
+ const on=ringed();$('shot-set').hidden=!hole;$('cards').setAttribute('aria-pressed',keepCards);$('plays').setAttribute('aria-pressed',playsLike&&terrainAt());$('rings').setAttribute('aria-pressed',keepRings);
  map.getSource('rings').setData({type:'FeatureCollection',features:on.flatMap(({at:p})=>ringsAt(p).map(({n,yds,unit})=>{const r=yds/MY/RAD;
   return{type:'Feature',properties:{n,unit},geometry:{type:'Polygon',coordinates:[Array.from({length:73},(_,i)=>{const t=i%72*Math.PI/36;return[p[0]+Math.cos(t)*r/kx(p),p[1]+Math.sin(t)*r]})]}}}))});
  const n=on.reduce((n,t)=>n+ringsAt(t.at).length,0);
@@ -594,12 +598,18 @@ function placeTags(){
  for(const e of document.querySelectorAll('#menu,#tools,#bar,#card,.maplibregl-ctrl-group,.maplibregl-ctrl-attrib')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,300])}
  for(const e of box.querySelectorAll('.arc-tag,.hole,.bend-tag,.bend.on i,.aim-name')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,e.classList.contains('hole')?25:130])}
  for(const p of pts)blocks.push([p.x-15,p.y-15,p.x+15,p.y+15,80]);
+ // Moves a card out from under the buttons and back from the edges, by up to its own height and half its width.
+ const top=[],low=[];for(const[q,l]of[['#menu',top],['#layers',top],['#bar',low],['.maplibregl-ctrl-group',low],['.maplibregl-ctrl-attrib',low]]){const r=document.querySelector(q)?.getBoundingClientRect();if(r?.width)l.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top])}
+ const clear=(x,y,w,h)=>{
+  const by=(v,to,most)=>v+Math.max(-most,Math.min(most,to-v)),X=by(x,Math.max(w/2+6,Math.min(W-w/2-6,x)),w/2),over=([a,,c])=>a<X+w/2+3&&c>X-w/2-3;
+  const from=Math.max(6,...top.filter(over).map(r=>r[3]+6)),to=Math.min(H-6,...low.filter(over).map(r=>r[1]-6));
+  return[X,by(y,Math.max(from+h/2,Math.min(to-h/2,y)),h)]};
  const lines=pts.slice(1).map((b,i)=>[pts[i],b]);
  plan.pts.forEach((t,i)=>{if(t.shape){const[a,b]=[starts()[i],t.at],c=endsArc(a,b,t.shape).filter((_,k)=>k%10===0).map(p=>map.project(p));lines.push([pts[i],c[0]],[c[0],c[1]],[c[1],c[2]],[c[2],c[3]])}});
  const spot=(x,y,w,h,k,cost)=>{
   const l=x-w/2-3,r=x+w/2+3,u=y-h/2-3,d=y+h/2+3;
   for(const[a,b,c,f,bad]of blocks)if(a<r&&c>l&&b<d&&f>u)cost+=bad;
-  cost+=4*(Math.max(0,-l)+Math.max(0,r-W)+Math.max(0,-u)+Math.max(0,d-H));
+  cost+=8*(Math.max(0,-l)+Math.max(0,r-W)+Math.max(0,-u)+Math.max(0,d-H));
   for(const[a,b]of lines){const L=Math.hypot(b.x-a.x,b.y-a.y),n=Math.min(200,Math.ceil(L/6));for(let m=0;m<=n;m++){const X=a.x+(b.x-a.x)*m/n,Y=a.y+(b.y-a.y)*m/n;if(X>l&&X<r&&Y>u&&Y<d)cost+=Math.min(12,L/n)}}
   return{k,x,y,cost,box:[l,u,r,d,400]}};
  for(const m of tags)if(m.leg.t.card){const e=m.getElement(),w=e.offsetWidth/2+3,h=e.offsetHeight/2+3,p=map.project(m.leg.t.card);m.setOffset([0,0]);blocks.push([p.x-w,p.y-h,p.x+w,p.y+h,400])}
@@ -607,7 +617,7 @@ function placeTags(){
   if(t.leg.t.card)return;const e=t.getElement(),w=e.offsetWidth,h=e.offsetHeight,p=pts[i+1],inView=p.x>0&&p.y>0&&p.x<W&&p.y<H;
   const spots=SIDES.map(([sx,sy],k)=>{
    const flat=sx&&sy;let x=p.x+sx*(w/2+(flat?9:19)),y=p.y+sy*(h/2+(flat?13:19));
-   if(inView){if(sy)x+=Math.max(-w/2,Math.min(w/2,Math.max(w/2+6,Math.min(W-w/2-6,x))-x));if(!sy)y+=Math.max(-h/2,Math.min(h/2,Math.max(h/2+6,Math.min(H-h/2-6,y))-y))}
+   if(inView)[x,y]=clear(x,y,w,h);
    return spot(x,y,w,h,k,k*2)});
   let best=spots.reduce((a,b)=>b.cost<a.cost?b:a);const was=spots[t.side];if(was&&was.cost<best.cost+15)best=was;
   t.side=best.k;blocks.push(best.box);t.setOffset([best.x-p.x,best.y-p.y]);
@@ -820,7 +830,7 @@ async function drawElev(){
   map.addSource('elev',{type:'canvas',canvas:c,coordinates:[ll(x0,y0),ll(x0+W,y0),ll(x0+W,y0+H),ll(x0,y0+H)],animate:false});
   map.addLayer({id:'elev',type:'raster',source:'elev',paint:{'raster-fade-duration':0,'raster-opacity':elev.opacity/100}},FIRST_LINE);
   $('elev-key').hidden=false;
- }catch(e){console.error(e);if(me===elevJob){elevKey='';status('The elevation colors did not load. Turn them off and on to try again.')}}
+ }catch(e){console.error(e);if(me===elevJob){elevKey='';oops('The elevation colors did not load.',drawElev)}}
 }
 // Heights every 4 m on this hole's tees, fairway and green: turf within 50 m of its line and nearer to it than to any other hole's.
 function holeGround(h){
@@ -882,7 +892,7 @@ async function drawArt(){
   const r=await e.art;e.ready=true;
   if(me!==artJob)return;
   showArt(r,mppOf(v));drawn();if(!map.isMoving())drawDetail();prepareSoon();if(r.est>2&&!$('note').textContent)$('note').textContent='Some or all trees in this rendering are estimated from the satellite photo, because no tree height survey covers them.';
- }catch(e){console.error(e);if(me===artJob){artView=null;ahead.delete(k);status('The rendering did not load. Turn it off and on to try again.')}}
+ }catch(e){console.error(e);if(me===artJob){artView=null;ahead.delete(k);drawn();oops('The rendering did not load.',drawArt)}}
 }
 
 // Zoomed well in, draw the part in view again at full sharpness on top.
@@ -932,6 +942,9 @@ function drawPins(){
 }
 // The hole bar floats over the map at every size. Its card (hole numbers, course facts) opens from the middle button, and is open while a course has no hole picked.
 const phone=matchMedia('(max-width:760px)');
+// On a phone, a course opens with its holes in one row that swipes sideways, so the course can be seen above it. "All holes" opens the rest of the card.
+let whole=false;
+const strip=()=>{const on=phone.matches&&!hole&&!whole&&!!course?.sets[sub]?.holes.length;document.body.classList.toggle('swipe',on);$('all-holes').hidden=!!hole||!phone.matches||!course?.sets[sub]?.holes.length;$('all-holes').textContent=on?'All holes':'Fewer';$('all-holes').setAttribute('aria-expanded',!on)};
 const sheet=on=>{if(on&&course)drawBar();document.body.classList.toggle('sheet',on);$('pick').setAttribute('aria-expanded',on)};
 const layersPanel=on=>{document.body.classList.toggle('layers',on);$('layers').setAttribute('aria-expanded',on)};
 // Course list: a column that folds away on a computer, a drawer on a phone. It folds by itself when a hole is picked, until the person opens or closes it themselves.
@@ -941,10 +954,11 @@ function fold(on,chosen){
  if(chosen){sideChoice=on?'closed':'open';try{localStorage.setItem('side',sideChoice)}catch{}}
 }
 fold(sideChoice==='closed');
-const drawer=on=>{document.body.classList.toggle('open',on);if(phone.matches)$('menu').setAttribute('aria-expanded',on)};
+const drawer=on=>{document.body.classList.toggle('open',on);$('main').inert=on;if(phone.matches)$('menu').setAttribute('aria-expanded',on);if(on)$('fold').focus({preventScroll:true})};
+phone.addEventListener('change',()=>{drawer(false);strip()});
 function drawBar(){
  const set=course?.sets[sub],hs=set?.holes||[];
- $('menu-name').textContent=course?.name||'Courses';$('dock').hidden=!course;document.body.classList.toggle('docked',!!course);
+ $('menu-name').textContent=course?.name||'Courses';$('menu').setAttribute('aria-label',`${course?.name||'Courses'}, show the course list`);$('dock').hidden=!course;document.body.classList.toggle('docked',!!course);
  $('pick').replaceChildren(el('b',{textContent:hole?`Hole ${hole.n}`:hs.length?'Pick a hole':'Course view'}),el('span'));
  $('prev').hidden=$('next').hidden=!hs.length;
  $('name').textContent=course?.name||'';$('facts').replaceChildren();
@@ -955,13 +969,13 @@ function drawBar(){
  $('subs').replaceChildren(...(course&&course.sets.length>1?course.sets.map((s,i)=>{const b=el('button',{textContent:s.name,onclick:()=>{sub=i;pick(null)}});b.setAttribute('aria-pressed',i===sub);return b}):[]));
  $('holes').replaceChildren(...hs.map(h=>{const b=el('button',{onclick:()=>pick(h)},el('span',{className:'num',textContent:h.n}),el('small',{textContent:h.par?`Par ${h.par}`:''}));
   const p=savedAt(h);f=isFav(`${course.id}/${sub}/${h.n}`);b.classList.toggle('planned',!!p);b.classList.toggle('unsaved',unsaved(h));b.classList.toggle('fav',f);b.setAttribute('aria-label',`Hole ${h.n}${p?', plan saved':''}${unsaved(h)?', unsaved changes':''}${f?', favorite':''}`);b.setAttribute('aria-current',h===hole);return b}));
- drawTees();
+ strip();drawTees();
 }
 // The tee menu, the line under the hole number and the note, which all go by the tees picked and whether this hole's start was placed by hand.
 const rating=t=>{const f=r=>`${r[0].toFixed(1)} / ${r[1]}`;return[t.men&&f(t.men),t.women&&'women '+f(t.women)].filter(Boolean).join(', ')};
 function drawTees(){
  const hs=course?.sets[sub]?.holes||[],list=teesOf()?.tees,t=teeOf(),own=!!hole&&byHand(hole,(plans.get(planKey())||savedAt(hole))?.tee),row=hole&&teeRow(hole);
- $('pick').lastChild.textContent=!hole?hs.length?`${hs.length} holes`:'Holes not mapped':[hole.par&&`Par ${hole.par}`,own?'own start point':teeYards(hole)+(t?` ${t.name}`:''),hole.hcp&&`Hcp ${hole.hcp}`].filter(Boolean).join(', ');
+ $('pick').lastChild.textContent=!hole?hs.length?`${hs.length} holes`:'Holes not mapped':[hole.par&&`Par ${hole.par}`,own?'own start point':teeYards(hole),hole.hcp&&`Hcp ${hole.hcp}`].filter(Boolean).join(', ');
  $('tee-row').hidden=!hs.length;
  const opts=(list||[{id:'',name:'Back tees',none:true}]).map(t=>[t.id,t.none?'Back tees (no tee list for these holes)':[t.name,`${t.yds.toLocaleString('en-US')} yds`,rating(t)].filter(Boolean).join(' \u00b7 ')]);
  if(hole)opts.push(['hand',own?'Placed by hand on this hole':'Place by hand on this hole']);
@@ -991,19 +1005,26 @@ function drawHoles(){
   return p?[{type:'Feature',properties:{any,plan:1},geometry:{type:'LineString',coordinates:targetsOf(p).flatMap((t,i,l)=>flight(i?l[i-1].at:startOf(h,p.tee),t.at,t.shape))}},{type:'Feature',properties:{any,plan:2},geometry:{type:'MultiPoint',coordinates:targetsOf(p).map(t=>t.at)}}]
    :[{type:'Feature',properties:{any,plan:0},geometry:{type:'LineString',coordinates:[teeSpot(h),...lineAhead(h.line,teeSpot(h))]}}]})});
 }
+// The area that takes a press around each hole number is 44 pixels wide, or less where numbers sit closer than that, so none covers another.
+function spaceHoles(){const at=marks.map(m=>map.project(m.getLngLat()));marks.forEach((m,i)=>{let d=60;at.forEach((q,j)=>{if(j!==i)d=Math.min(d,Math.hypot(q.x-at[i].x,q.y-at[i].y))});m.getElement().style.setProperty('--spare',Math.max(0,Math.min(8,(d-28)/2))+'px')})}
+map.on('moveend',spaceHoles);
 function pick(h,quiet,replace){ // replace: the address changes without a new step for the Back button
- if(placing)stopPlacing();hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
+ const lost=document.activeElement?.closest('#holes,.hole,#whole');if(placing)stopPlacing();hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
  holeView=null;slope=SLOPE;slopeKey='';h&&artOn()?leaveArt():clearArt();drawBar();drawHoles();drawPlan();drawTopo();
- if(h){fitHole(h);useLines(h)}
+ drawHint();if(h){fitHole(h);useLines(h)}
  else{drawArt();const s=course.sets[sub];fit(course.sets.length>1?s.holes.flatMap(x=>x.fit):corners(course.bbox))}
  if(!quiet)setHash(replace);
+ if(lost)$('pick').focus({preventScroll:true}); // what was pressed is gone
  if(h)tiers.holeOpened();
 }
+const TITLE=document.title;
 // Opening a course or hole is a step that Back undoes. The arrows from hole to hole are not, so that Back after a round goes to the course.
 function setHash(replace){
  const s=course?.sets[sub];
  const t=course?course.id+(sub?`-course-${sub+1}`:'')+(hole?`-hole-${hole.n}`:''):'all';
+// The name comes after the address, so that it goes with the new step in the browser's history.
  if(location.hash.slice(1)!==t)history[replace?'replaceState':'pushState'](null,'','#'+t);
+ document.title=course?`${hole?`Hole ${hole.n}, `:''}${course.name} \u00b7 Dogleg`:TITLE;
 }
 // A course's own file is fetched once. A failed one is tried again the next time it is needed.
 const files=new Map();
@@ -1013,13 +1034,14 @@ function courseFile(id){
 }
 const loadCourse=async c=>c.sets?c:Object.assign(c,await courseFile(c.id));
 let trips=0;
+function reopen(){const c=course,s=sub,h=hole;course=null;go(c.id,s,h?.n,true)} // loads all of the course's files again
 async function go(id,k=0,n,replace){
- drawer(false);
+ const lost=document.activeElement?.closest('#list,.pin,#q');drawer(false);
  const c=courses.find(c=>c.id===id)||null,trip=++trips;
- if(/^(Loading the course|This course did not load)/.test($('load').textContent))status('');
+ if($('load').textContent==='Loading the course')status('');tiers.calm();
  if(c&&!c.sets){
   status('Loading the course');
-  try{await loadCourse(c)}catch{if(trip===trips){if(!ready){drawList();drawPins();fit(corners(county))}status('This course did not load. Check your connection and pick it again.')}return}
+  try{await loadCourse(c)}catch{if(trip===trips){if(!ready){drawList();drawPins();fit(corners(county))}status('');oops('This course did not load. Check your connection.',()=>go(id,k,n,replace))}return}
   if(trip!==trips)return; // something else was picked meanwhile
   status('');
  }
@@ -1027,18 +1049,18 @@ async function go(id,k=0,n,replace){
  course=c;sub=c&&c.sets[k]?k:0;hole=null;
  if(changed){clearArt();for(const e of ahead.values())e.art?.drop();ahead.clear();fairways=[];features=[];drawList();drawPins();map.getSource('geo').setData(empty);coarse=empty;dense=null;slope=SLOPE;slopeKey='';denseJob++;map.getSource('topo').setData(empty);
   for(const p of['photo','wide'])if(map.getLayer(p)){map.removeLayer(p);map.removeSource(p)}}
- if(!c){sheet(false);if(!sideChoice)fold(false);drawBar();drawHoles();drawPlan();drawTopo();clearArt();drawArt();fit(corners(county));setHash(replace);return}
- pick(c.sets[sub]?.holes.find(h=>String(h.n)===String(n))||null,false,replace);
+ if(!c){sheet(false);if(!sideChoice)fold(false);drawBar();drawHoles();drawPlan();drawTopo();clearArt();drawArt();fit(corners(county));setHash(replace);if(lost)(phone.matches?$('menu'):$('list').querySelector('button'))?.focus({preventScroll:true});return}
+ pick(c.sets[sub]?.holes.find(h=>String(h.n)===String(n))||null,false,replace);if(lost)$('pick').focus({preventScroll:true});
  if(!changed)return;
  const me=++loads;status('Loading satellite photo');
  for(const[p,file,box]of[['wide',c.id+'-wide',c.wide],['photo',c.id,c.img]]){
   map.addSource(p,{type:'image',url:new URL(`img/${file}.jpg`,location.href).href,coordinates:corners(box)});
   map.addLayer({id:p,type:'raster',source:p,paint:{'raster-fade-duration':200}},'under-elev')}
- if(terrainAt(null,c))fetch(`topo/${sceneOf(c)}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(t=>{if(me===loads){coarse=decodeTopo(t);if(!dense)map.getSource('topo').setData(coarse)}}).catch(()=>{if(me===loads)status('The contour lines for this course did not load. Reload the page to try again.')});
+ if(terrainAt(null,c))fetch(`topo/${sceneOf(c)}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(t=>{if(me===loads){coarse=decodeTopo(t);if(!dense)map.getSource('topo').setData(coarse)}}).catch(()=>{if(me===loads)oops('The contour lines for this course did not load.',reopen)});
  try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});
   fairways=g.features.filter(f=>f.properties.k==='fairway').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
   if(hole&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}
-  drawArt()}}catch{if(me===loads)status('The outlines for this course did not load. Reload the page to try again.')}
+  drawArt()}}catch{if(me===loads)oops('The outlines for this course did not load.',reopen)}
 }
 const place=()=>location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);
 function route(){const m=place();go(m?.[1],m?.[2]?m[2]-1:0,m?.[3],true)}
@@ -1070,7 +1092,7 @@ window.golfApp={
 addEventListener('tier',()=>{
  let moved=false;if(clubsOn!==tiers.clubs){clubsOn=tiers.clubs;readBag();const d=teeClub()?.yds||250;moved=d!==driver;driver=d;if(moved)for(const[k,p]of plans)if(!saved.has(k)){p.stale=true;touch(k)}}
  drawLocks();if(!courses.length||!course)return;
- const c=course,s=sub,h=hole;if(terrainOn!==tiers.terrain){terrainOn=tiers.terrain;ground=null;course=null;go(c.id,s,h?.n)}else if(hole)moved?redrive():measure(); // opened again with the other terrain files
+ if(terrainOn!==tiers.terrain){terrainOn=tiers.terrain;ground=null;reopen()}else if(hole)moved?redrive():measure(); // opened again with the other terrain files
 });
 let terrainOn=tiers.terrain,clubsOn=tiers.clubs;
 
@@ -1085,7 +1107,7 @@ addEventListener('account-data',e=>{
  if(has('set.')){hideArcs();drawHand();if(plan)measure();drawTopo();drawDense();drawArt()}
 });
 let noted='';
-addEventListener('account-note',e=>{const{text,kind}=e.detail;$('sync-note').textContent=text;if(kind==='full'&&text&&text!==noted){status(text);setTimeout(()=>status(''),9000)}noted=text});
+addEventListener('account-note',e=>{const{text,kind}=e.detail;$('sync-note').textContent=text;if(kind==='full'&&text&&text!==noted)oops(text);noted=text});
 $('q').oninput=()=>drawList();
 $('q').onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)return;const l=found();if(l.length===1){$('q').blur();go(l[0].id)}};
 $('layers').onclick=()=>layersPanel(!document.body.classList.contains('layers'));
@@ -1093,19 +1115,31 @@ $('pick').onclick=()=>sheet(!document.body.classList.contains('sheet'));
 addEventListener('pointerdown',e=>{if(phone.matches&&!e.target.closest('#tools'))layersPanel(false);if(hole&&!e.target.closest('#dock,#bag'))sheet(false)});
 $('menu').onclick=()=>{phone.matches?drawer(true):fold(false,true);if(!phone.matches)$('q').focus()};
 $('fold').onclick=()=>{phone.matches?drawer(false):fold(true,true);$('menu').focus()};
-$('shade').onclick=()=>drawer(false);
-addEventListener('keydown',e=>{if(e.key==='Escape'){drawer(false);layersPanel(false);if(hole)sheet(false)}});
+$('shade').onclick=()=>{drawer(false);$('menu').focus()};
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.body.classList.contains('open')){drawer(false);$('menu').focus()}layersPanel(false);if(hole)sheet(false)}});
 function drawBag(){
  drawHand();
  $('bag-list').replaceChildren(...bag.map((c,i)=>{
   const sel=el('select',{id:`club-${i}`,onchange:()=>{c.club=sel.value;row.classList.toggle('unused',!c.club);useBag()}},el('option',{value:'',textContent:'Not used'}),
    ...Object.entries(CLUBS).map(([g,n])=>el('optgroup',{label:g},...n.map(x=>el('option',{value:x,textContent:x})))));
   sel.value=c.club;sel.setAttribute('aria-label',`Club ${i+1}`);
-  const num=el('input',{id:`yds-${i}`,type:'number',inputMode:'numeric',min:10,max:400,value:c.yds,oninput:()=>{const d=Math.round(+num.value),ok=okYds(d);num.setAttribute('aria-invalid',!ok);if(ok){c.yds=d;useBag()}},onchange:()=>{num.value=c.yds;num.setAttribute('aria-invalid',false)}});
+  const num=el('input',{id:`yds-${i}`,type:'number',inputMode:'numeric',min:10,max:400,value:c.yds,oninput:()=>{const d=Math.round(+num.value),ok=okYds(d);num.setAttribute('aria-invalid',!ok);if(ok){c.yds=d;useBag()}},onchange:()=>{const ok=okYds(Math.round(+num.value));num.value=c.yds;num.setAttribute('aria-invalid',false);say.textContent=ok?'':`Enter 10 to 400 yards. Still using ${c.yds}.`}}),say=el('span',{className:'limit'});say.setAttribute('role','status');
   num.setAttribute('aria-label',`Distance for club ${i+1}, in yards`);
-  const row=el('li',{className:c.club?'':'unused'},sel,num,el('span',{textContent:'yds'}));return row}));
+  const row=el('li',{className:c.club?'':'unused'},sel,num,el('span',{textContent:'yds'}),say);return row}));
 }
-$('clubs').onclick=$('clubs-2').onclick=()=>{drawBag();$('bag').showModal()};
+$('clubs').onclick=$('clubs-2').onclick=$('hint-clubs').onclick=()=>{if(!$('hint').hidden)hinted();drawBag();$('bag').showModal()};
+// How to plan a shot, shown on the first hole someone opens until they close it. People with saved plans know already.
+function drawHint(){
+ let seen=true;try{seen=!!localStorage.getItem('hinted')}catch{}
+ $('hint').hidden=!hole||seen||saved.size>0;if($('hint').hidden)return;
+ let own=true;try{own=!!localStorage.getItem('bag')}catch{}
+ $('hint-bag').hidden=own||!tiers.clubs;$('hint-yds').textContent=driver;
+}
+function hinted(){
+ try{localStorage.setItem('hinted','1')}catch{}$('hint').hidden=true;
+ if(hole&&holeView&&Math.abs(map.getZoom()-holeView.zoom)<.01&&!map.isMoving())fitHole(hole); // the hole gets the room, unless the map was moved
+}
+$('hint-done').onclick=()=>{hinted();$('pick').focus({preventScroll:true})};
 $('bag-done').onclick=()=>$('bag').close();$('bag-see').onclick=()=>{$('bag').close();tiers.seePro()};
 function drawHand(){$('hand-right').setAttribute('aria-pressed',!leftHanded);$('hand-left').setAttribute('aria-pressed',leftHanded)}
 for(const h of['left','right'])$('hand-'+h).onclick=()=>{leftHanded=h==='left';try{localStorage.setItem('hand',h)}catch{}drawHand();if(plan)measure()};
@@ -1128,7 +1162,7 @@ $('reset').onclick=resetPlan;
 $('save').onclick=()=>plan.moved||!savedAt(hole)?void savePlan():sheet(!document.body.classList.contains('sheet'));
 $('unplan').onclick=dropPlan;$('memo').onclick=()=>sheet(true);
 $('plan-note').oninput=()=>{plan.note=$('plan-note').value;plan.moved=true;plans.set(planKey(),plan);drawSave()};
-$('whole').onclick=()=>pick(null);
+$('whole').onclick=()=>pick(null);$('all-holes').onclick=()=>{whole=!whole;strip();$('holes').scrollLeft=0};
 const step=d=>{const h=course.sets[sub].holes,i=hole?h.indexOf(hole)+d:d>0?0:h.length-1;pick(h[(i+h.length)%h.length],false,!!hole)};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
 $('topo').onclick=()=>setTopo({on:!topo.on});
@@ -1151,14 +1185,14 @@ let wide;const sizer=new ResizeObserver(()=>{const w=map.getContainer().clientWi
 sizer.observe($('map'));
 const refit=()=>{map.resize();hole?fitHole(hole):pick(null,true)};
 
-map.on('error',e=>{if(e.sourceId==='photo'||/img\//.test(e.error?.message||''))status('The satellite photo did not load. Reload the page to try again.')});
+map.on('error',e=>{if(e.sourceId==='photo'||/img\//.test(e.error?.message||'')){if($('load').textContent==='Loading satellite photo')status('');oops('The satellite photo did not load.',()=>course?reopen():location.reload())}});
 map.on('data',e=>{if(e.sourceId==='photo'&&map.getSource('photo')&&map.isSourceLoaded('photo')&&$('load').textContent==='Loading satellite photo')status('')});
 map.on('load',async()=>{
  try{
   const first=place()?.[1];if(first&&first!=='all'&&/^[a-z0-9-]+$/.test(first))courseFile(first).catch(()=>{}); // the course in the address loads alongside the list
   const r=await fetch('states/wa.json');if(!r.ok)throw 0;const d=await r.json();
   courses=d;const bs=d.map(c=>c.bbox);county=[0,1,2,3].map(i=>Math[i<2?'min':'max'](...bs.map(b=>b[i])));
- }catch{status('The course list did not load. Reload the page to try again.');return}
+ }catch{status('');oops('The course list did not load. Check your connection.',()=>location.reload());return}
  map.addSource('county',{type:'image',url:new URL('img/county.jpg',location.href).href,coordinates:corners([-122.8,47.0,-121.5,47.92])});
  map.addLayer({id:'county',type:'raster',source:'county'});
  map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('ends',{type:'geojson',data:empty});map.addSource('leash',{type:'geojson',data:empty,tolerance:0});map.addSource('trees',{type:'geojson',data:empty,tolerance:0});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});

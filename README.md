@@ -14,6 +14,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `limits.js`: what guests, free accounts and Pro get, and the switches that turn it on
 - `tiers.js`, `tiers.css`: the locks, limit windows, sign-up notes and Your data page
 - `sync.js`: keeps clubs, plans, settings and favorites in the player's account
+- `vendor/maplibre-gl-4.7.1/`: the map library, unchanged from npm, so the map does not depend on another site to start
 
 ## Accounts
 
