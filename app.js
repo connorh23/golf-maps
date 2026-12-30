@@ -169,7 +169,7 @@ const planKey=()=>course.id+'/'+sub+'/'+hole.n;
 function freshPlan(h){const s=savedAt(h);if(s)return{tee:startOf(h,s.tee),pts:targetsOf(s),note:s.note||'',moved:false};const tee=teeSpot(h);return{tee,pts:[...startPoints(h,tee),h.green].map(at=>({at,shape:null})),note:'',moved:false}}
 // A new driver distance places the points short of the green again. Points that were added or taken away stay so.
 function replace(h,p){const f=startPoints(h,p.tee),n=p.pts.length-1;if(n)f.slice(0,n===f.length?n:1).forEach((at,i)=>p.pts[i].at=at);p.stale=false}
-function clearPlan(){stopBend();for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
+function clearPlan(){stopBend();for(const m of[...movers.values(),...tags,...bends,...bendTags,...treeTags])m.remove();treeTags=[];map.getSource('trees').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
 function drawPlan(){
  clearPlan();$('clubs').hidden=!hole;$('reset').hidden=true;drawSave();if(!hole){$('shots').textContent='';return}
  loadGround();
@@ -257,11 +257,50 @@ function heightAt(p){
  let t=0;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)t+=s.z[(y+j)*s.W+x+i];return(t/9+s.base)/.3048006096;
 }
 function loadGround(){const c=course;if(ground?.id!==c.id)renderHole.load(c.id).then(s=>{if(c===course){ground={id:c.id,s};if(plan)measure()}}).catch(()=>{})} // without it, shots just show no height
+// Trees in the way of a shot. A ball climbs to RISE times the shot's length and comes down along the shape in FLIGHT, by club: flights simulated with lift and drag matched to
+// TrackMan's tour averages, scaled to the length of the shot. Clubs that were not simulated sit between their neighbors. Wind and bounces are not included.
+const RISE={Driver:.116,'Mini driver':.118,'2 wood':.12,'3 wood':.122,'4 wood':.128,'5 wood':.135,'7 wood':.145,'9 wood':.155,'11 wood':.165,
+ '1 hybrid':.12,'2 hybrid':.125,'3 hybrid':.133,'4 hybrid':.143,'5 hybrid':.155,'6 hybrid':.165,'7 hybrid':.18,'8 hybrid':.19,
+ '1 iron':.12,'2 iron':.125,'3 iron':.131,'4 iron':.143,'5 iron':.158,'6 iron':.162,'7 iron':.184,'8 iron':.192,'9 iron':.2,'Pitching wedge':.216};
+const FLIGHT=[0,.162,.341,.53,.712,.871,.976,.988,.861,.542,0],NEAR_MISS=15; // height at each tenth of the shot, as a share of the highest point; feet of clearance that still count as close
+const ballHeight=(club,yds,u)=>{const i=Math.min(9,Math.floor(u*10));return yds*3*(RISE[club]??.24)*(FLIGHT[i]+(FLIGHT[i+1]-FLIGHT[i])*(u*10-i))}; // feet above a level line to the target
+// The trees under a shot that the ball hits or only just clears: [{at, r: crown radius in m, h: height in ft, gap: feet between ball and tree, below 0 for a hit}], nearest the start first.
+function treesUnder(l){
+ const s=ground?.id===course?.id&&ground.s;if(!s||l.up===null||l.d<20)return[];
+ const xy=p=>[(p[0]-s.w)*s.kx,(s.n-p[1])*s.ky],[ax,ay]=xy(l.a),[bx,by]=xy(l.b),X=bx-ax,Y=by-ay,L=Math.hypot(X,Y),n=Math.ceil(l.d/1.5),sh=l.t.shape,z0=heightAt(l.a),path=[];
+ const[ex,ey]=sh?endAt(sh,1):[1,0];
+ for(let i=0;i<=n;i++){const u=i/n;if(u*l.d<10)continue;const[x,y]=xy(sh?offAim(l.a,l.b,sh,u*ex,ey*u**LATE):along(l.a,l.b,l.d*u));path.push([x,y,z0+l.up*u**1.5+ballHeight(l.club,l.d,u)])}
+ const wide=L*(sh?Math.abs(ey):0)+7,found=[];
+ for(const[x,y,h]of s.T){
+  const f=((x-ax)*X+(y-ay)*Y)/L,e=Math.abs((x-ax)*Y-(y-ay)*X)/L;if(e>wide||f<0||f>L+7)continue;
+  const r=Math.min(6.2,1.7+h*.16);let gap=1e9,at=0,top;
+  for(let i=0;i<path.length;i++){const q=path[i],d=Math.hypot(q[0]-x,q[1]-y);if(d>=r)continue;top??=heightAt([s.w+x/s.kx,s.n-y/s.ky]);const g=q[2]-top-h*(1-.4*(d/r)**2)/.3048006096;if(g<gap){gap=g;at=i}}
+  if(gap<NEAR_MISS){const p=[s.w+x/s.kx,s.n-y/s.ky];if(!features.some(f=>['green','tee','bunker'].includes(f.properties.k)&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(g=>inside(p,g))))found.push({at:p,r,h:Math.round(h/.3048006096),gap,i:at})}
+ }
+ return found.sort((a,b)=>a.i-b.i);
+}
+// Lights them up on the map, red for a hit and amber for a close call, with one label per shot.
+let treeTags=[];
+function drawTrees(legs){
+ const marks=[],shown=[];
+ for(const l of legs){
+  l.trees=treesUnder(l);l.warn='';const hit=l.trees.filter(t=>t.gap<0),est=ground?.s.est>2?'about ':'';
+  for(const t of l.trees)marks.push({type:'Feature',properties:{k:t.gap<0?'hit':'close'},geometry:{type:'Polygon',coordinates:[Array.from({length:25},(_,i)=>{const a=i%24*Math.PI/12,r=(t.r+.6)/ground.s.kx;return[t.at[0]+Math.cos(a)*r,t.at[1]+Math.sin(a)*r*ground.s.kx/ground.s.ky]})]}});
+  if(!l.trees.length)continue;
+  const low=l.trees.reduce((a,b)=>b.gap<a.gap?b:a);
+  l.warn=hit.length?`${est}${Math.max(...hit.map(t=>t.h))} ft tree${hit.length>1?'s':''} in the way`:`clears ${l.trees.length>1?'trees':'a tree'} by ${est}${Math.round(low.gap)} ft`;
+  shown.push({at:(hit[0]||low).at,from:l.a,to:l.b,hit:!!hit.length,text:l.warn[0].toUpperCase()+l.warn.slice(1)});
+ }
+ map.getSource('trees').setData({type:'FeatureCollection',features:marks});
+ while(treeTags.length>shown.length)treeTags.pop().remove();
+ while(treeTags.length<shown.length)treeTags.push(new maplibregl.Marker({element:el('div',{className:'tree-tag'})}).setLngLat(shown[0].at).addTo(map));
+ shown.forEach((t,i)=>{const m=treeTags[i],e=m.getElement();m.shot=t;m.setLngLat(t.at);e.textContent=t.text;e.classList.toggle('hit',t.hit)});
+}
 function measure(){
- const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level',l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd')].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
+ const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level',l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd'),l.warn].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
  const from=starts(),legs=plan.pts.map((t,i)=>({t,a:from[i],b:t.at,d:Math.round(yards(from[i],t.at)),up:upTo(from[i],t.at)}));
  for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d}
- drawShots(legs);
+ drawTrees(legs);drawShots(legs);
  while(tags.length>legs.length)tags.pop().remove();
  while(tags.length<legs.length)tags.push(new maplibregl.Marker({element:el('div',{className:'yds'})}).setLngLat(legs[0].a).addTo(map));
  legs.forEach((l,i)=>{tags[i].setLngLat(l.b);tags[i].getElement().replaceChildren(`${l.d} yds`,...(l.up===null?[]:[el('i',{textContent:`${l.up>0?'+':l.up<0?'\u2212':''}${Math.abs(l.up)} ft`})]),el('small',{},...(playsLike&&l.up!==null?[el('b',{textContent:`Plays ${l.plays}`}),l.club&&' \u00b7 '+l.club].filter(Boolean):[l.club])),...(l.t.shape?[el('small',{className:'curve',textContent:curveName(l.a,l.b,l.t.shape,' yd')})]:[]))});
@@ -417,24 +456,31 @@ function placeTags(){
  const box=map.getContainer(),W=box.clientWidth,H=box.clientHeight,o=box.getBoundingClientRect();
  const pts=starts().map(p=>map.project(p));
  const blocks=[]; // [left, top, right, bottom, how bad it is to cover]
- for(const e of document.querySelectorAll('#menu,#tools,#bar,#card,.maplibregl-ctrl-group')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,300])}
+ for(const e of document.querySelectorAll('#menu,#tools,#bar,#card,.maplibregl-ctrl-group,.maplibregl-ctrl-attrib')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,300])}
  for(const e of box.querySelectorAll('.arc-tag,.hole,.bend-tag,.bend.on i')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,e.classList.contains('hole')?25:130])}
  for(const p of pts)blocks.push([p.x-15,p.y-15,p.x+15,p.y+15,80]);
  const lines=pts.slice(1).map((b,i)=>[pts[i],b]);
  plan.pts.forEach((t,i)=>{if(t.shape){const[a,b]=[starts()[i],t.at],c=endsArc(a,b,t.shape).filter((_,k)=>k%10===0).map(p=>map.project(p));lines.push([pts[i],c[0]],[c[0],c[1]],[c[1],c[2]],[c[2],c[3]])}});
+ const spot=(x,y,w,h,k,cost)=>{
+  const l=x-w/2-3,r=x+w/2+3,u=y-h/2-3,d=y+h/2+3;
+  for(const[a,b,c,f,bad]of blocks)if(a<r&&c>l&&b<d&&f>u)cost+=bad;
+  cost+=4*(Math.max(0,-l)+Math.max(0,r-W)+Math.max(0,-u)+Math.max(0,d-H));
+  for(const[a,b]of lines){const L=Math.hypot(b.x-a.x,b.y-a.y),n=Math.min(200,Math.ceil(L/6));for(let m=0;m<=n;m++){const X=a.x+(b.x-a.x)*m/n,Y=a.y+(b.y-a.y)*m/n;if(X>l&&X<r&&Y>u&&Y<d)cost+=Math.min(12,L/n)}}
+  return{k,x,y,cost,box:[l,u,r,d,400]}};
  tags.forEach((t,i)=>{
   const e=t.getElement(),w=e.offsetWidth,h=e.offsetHeight,p=pts[i+1],inView=p.x>0&&p.y>0&&p.x<W&&p.y<H;
   const spots=SIDES.map(([sx,sy],k)=>{
    const flat=sx&&sy;let x=p.x+sx*(w/2+(flat?9:19)),y=p.y+sy*(h/2+(flat?13:19));
    if(inView){if(!sx)x+=Math.max(-w/2,Math.min(w/2,Math.max(w/2+6,Math.min(W-w/2-6,x))-x));if(!sy)y+=Math.max(-h/2,Math.min(h/2,Math.max(h/2+6,Math.min(H-h/2-6,y))-y))}
-   const l=x-w/2-3,r=x+w/2+3,u=y-h/2-3,d=y+h/2+3;let cost=k*2;
-   for(const[a,b,c,f,bad]of blocks)if(a<r&&c>l&&b<d&&f>u)cost+=bad;
-   cost+=4*(Math.max(0,-l)+Math.max(0,r-W)+Math.max(0,-u)+Math.max(0,d-H));
-   for(const[a,b]of lines){const L=Math.hypot(b.x-a.x,b.y-a.y),n=Math.min(200,Math.ceil(L/6));for(let m=0;m<=n;m++){const X=a.x+(b.x-a.x)*m/n,Y=a.y+(b.y-a.y)*m/n;if(X>l&&X<r&&Y>u&&Y<d)cost+=Math.min(12,L/n)}}
-   return{k,x,y,cost,box:[l,u,r,d,400]}});
+   return spot(x,y,w,h,k,k*2)});
   let best=spots.reduce((a,b)=>b.cost<a.cost?b:a);const was=spots[t.side];if(was&&was.cost<best.cost+15)best=was;
   t.side=best.k;blocks.push(best.box);t.setOffset([best.x-p.x,best.y-p.y]);
  });
+ for(const m of treeTags){ // beside the trees, on whichever side of the shot has more room
+  const e=m.getElement(),w=e.offsetWidth,h=e.offsetHeight,[p,a,b]=[m.shot.at,m.shot.from,m.shot.to].map(q=>map.project(q)),L=Math.hypot(b.x-a.x,b.y-a.y)||1,ux=(b.x-a.x)/L,uy=(b.y-a.y)/L,off=Math.abs(uy)*w/2+Math.abs(ux)*h/2+20;
+  const best=[1,-1].flatMap((s,i)=>[0,-1,1,-2,2].map((n,j)=>{const go=n*(Math.abs(ux)*w+Math.abs(uy)*h)*.5;return spot(p.x-uy*s*off+ux*go,p.y+ux*s*off+uy*go,w,h,i*5+j,j*3+(m.side===undefined||m.side===s?0:12))})).reduce((a,b)=>b.cost<a.cost?b:a);
+  m.side=best.k<5?1:-1;blocks.push(best.box);m.setOffset([best.x-p.x,best.y-p.y]);
+ }
  placeRings();
 }
 map.on('move',placeTags);
@@ -932,7 +978,7 @@ map.on('load',async()=>{
  }catch{status('The course list did not load. Reload the page to try again.');return}
  map.addSource('county',{type:'image',url:new URL('img/county.jpg',location.href).href,coordinates:corners([-122.8,47.0,-121.5,47.92])});
  map.addLayer({id:'county',type:'raster',source:'county'});
- map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('ends',{type:'geojson',data:empty});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
+ map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('ends',{type:'geojson',data:empty});map.addSource('trees',{type:'geojson',data:empty,tolerance:0});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
  map.addSource('topo',{type:'geojson',data:empty,tolerance:.2});
  const only=s=>{const k=RANKS.indexOf(s),own=['==',['%',['get','ft'],s],0];return k?['all',own,['!=',['%',['get','ft'],RANKS[k-1]],0]]:own}; // lines whose widest spacing is s
  map.addLayer({id:'under-elev',type:'background',layout:{visibility:'none'}}); // keeps the photo and rendering below the elevation colors
@@ -948,6 +994,10 @@ map.on('load',async()=>{
  map.addLayer({id:'plans-edge',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#10261d','line-width':5,'line-opacity':faint(.5)}});map.addLayer({id:'plans',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#fff','line-width':2.5,'line-opacity':faint(1)}});
  map.addLayer({id:'plans-dot',type:'circle',source:'path',filter:kind(2),paint:{'circle-radius':4.5,'circle-color':'#e23b2e','circle-stroke-color':'#fff','circle-stroke-width':2,'circle-opacity':faint(1),'circle-stroke-opacity':faint(1)}});
  for(const s of[1,2,10,50])map.addLayer({id:`label-topo-${s}`,type:'symbol',source:'topo',filter:only(s),layout:{'symbol-placement':'line','symbol-spacing':260,'icon-rotation-alignment':'map','icon-keep-upright':true,'icon-padding':6}});drawTopo();
+ const warn=['match',['get','k'],'hit','#ff4a3d','#ffb52e']; // trees in the way of a shot: a glow, the crown and its edge
+ map.addLayer({id:'trees-glow',type:'line',source:'trees',paint:{'line-color':warn,'line-width':16,'line-blur':12,'line-opacity':.85}});
+ map.addLayer({id:'trees-fill',type:'fill',source:'trees',paint:{'fill-color':warn,'fill-opacity':.42}});
+ map.addLayer({id:'trees-edge',type:'line',source:'trees',paint:{'line-color':warn,'line-width':2.25}});
  map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#ff9a4d','fill-opacity':.09}});
  map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#10261d','line-width':4.5,'line-opacity':.45}});
  map.addLayer({id:'rings',type:'line',source:'rings',paint:{'line-color':'#ffb27a','line-width':2}});
