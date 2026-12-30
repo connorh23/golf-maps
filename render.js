@@ -41,13 +41,13 @@ const TINTS=[[38,58,40],[46,68,40],[58,80,42],[74,94,48],[92,106,56],[104,88,56]
 let stamps;
 function makeStamps(){
  stamps=TINTS.map((t,ti)=>Array.from({length:6},(_,v)=>{
-  const S=128,c=cv(S,S),g=c.getContext('2d'),con=ti<2||(ti===2&&v<3),sd=ti*97+v*13;g.translate(S/2,S/2);
+  const S=192,c=cv(S,S),g=c.getContext('2d'),con=ti<2||(ti===2&&v<3),sd=ti*97+v*13;g.translate(S/2,S/2);
   const col=(l,a)=>`rgba(${t.map((q,i)=>Math.round(clamp(q*(1+l)+(l>0?l*[16,16,4][i]:0),0,255))).join()},${a})`;
-  const N=con?300:240,R=S*.46,blobs=[];
+  const N=con?460:380,R=S*.46,blobs=[];
   for(let i=0;i<N;i++){const a=rnd(sd+i)*6.2832,lobes=con?.86+.14*Math.cos(a*9+v):.86+.1*Math.cos(a*3+v)+.06*Math.cos(a*7+v*2),u=Math.sqrt(rnd(sd+i*3.7+5)),r=u*R*lobes;blobs.push([Math.cos(a)*r,Math.sin(a)*r,u,a,rnd(sd+i*1.9+2)])}
   blobs.sort((p,q)=>q[2]-p[2]); // outside first, top of the crown last
   for(const[x,y,u,a,k]of blobs){
-   const dome=Math.sqrt(1-u*u*.9),lit=(-x-y)/(R*1.42)*.62+dome*.5-.34+(k-.5)*.5,z=con?2.2+3.4*(1-dome):3.6+4.4*k;
+   const dome=Math.sqrt(1-u*u*.9),lit=(-x-y)/(R*1.42)*.62+dome*.5-.34+(k-.5)*.5,z=con?2.9+4.4*(1-dome):4.4+5.4*k;
    g.fillStyle=col(lit,.9);
    if(con){g.save();g.translate(x,y);g.rotate(a);g.beginPath();g.ellipse(0,0,z*2.1,z*.62,0,0,7);g.fill();g.restore()}
    else{g.beginPath();g.arc(x,y,z,0,7);g.fill()}
@@ -93,7 +93,7 @@ function pickLight(pts,trees){
  return at*Math.PI/180;
 }
 
-// view: {lon, lat, bearing, w, h (metres), px (pixels per metre), img: photo bounds, relief: 0 to 3}. features: outlines from geo/<id>.json. hole: from courses/<id>.json
+// view: {lon, lat, bearing, w, h (metres), px (pixels per metre), img: photo bounds, relief: 0 to 3}. features: outlines from geo/<id>.json. hole: from courses.json
 async function render(id,view,features,hole){
  const[s,pic]=await Promise.all([load(id),photo(id,view.img)]);if(!stamps){makeStamps();makeTiles()}
  const{w,h,px}=view,relief=view.relief??1,b=view.bearing*Math.PI/180,cb=Math.cos(b),sb=Math.sin(b);
@@ -106,11 +106,11 @@ async function render(id,view,features,hole){
  const PA=toM([view.img[0],view.img[3]]),PB=toM([view.img[2],view.img[1]]),drawPhoto=(ctx,k)=>{place(ctx,k);ctx.drawImage(pic,PA[0],PA[1],PB[0]-PA[0],PB[1]-PA[1]);reset(ctx)};
 
  // ---- terrain on a grid in the turned frame
- const cell=clamp(Math.max(w,h)/900,.5,4),gw=Math.ceil(w/cell),gh=Math.ceil(h/cell),Z=new Float32Array(gw*gh),T=new Float32Array(gw*gh);
+ const cell=clamp(Math.max(w,h)/1300,.4,4),gw=Math.ceil(w/cell),gh=Math.ceil(h/cell),Z=new Float32Array(gw*gh),T=new Float32Array(gw*gh);
  const height=(x,y)=>{x=clamp(x-.5,0,s.W-1.01);y=clamp(y-.5,0,s.H-1.01);const u=x|0,v=y|0,fx=x-u,fy=y-v,o=v*s.W+u;return(s.z[o]*(1-fx)+s.z[o+1]*fx)*(1-fy)+(s.z[o+s.W]*(1-fx)+s.z[o+s.W+1]*fx)*fy};
  for(let j=0;j<gh;j++)for(let i=0;i<gw;i++){const X=(i+.5)*cell-w/2,Y=(j+.5)*cell-h/2;Z[j*gw+i]=height(cx+X*cb-Y*sb,cy+X*sb+Y*cb)}
- const fine=blur(Z,gw,gh,1.4/cell),broad=blur(Z,gw,gh,7/cell),land=trend(s),fit=hole.fit.map(p=>scr(...toM(p)));
- for(let j=0;j<gh;j++)for(let i=0;i<gw;i++){const X=(i+.5)*cell-w/2,Y=(j+.5)*cell-h/2,o=j*gw+i;T[o]=land(cx+X*cb-Y*sb,cy+X*sb+Y*cb);fine[o]-=(1-KEEP)*T[o];broad[o]-=(1-KEEP)*T[o]}
+ const fine=blur(Z,gw,gh,1.4/cell),swell=blur(Z,gw,gh,3/cell),broad=blur(Z,gw,gh,7/cell),wide=blur(Z,gw,gh,18/cell),land=trend(s),fit=hole.fit.map(p=>scr(...toM(p)));
+ for(let j=0;j<gh;j++)for(let i=0;i<gw;i++){const X=(i+.5)*cell-w/2,Y=(j+.5)*cell-h/2,o=j*gw+i;T[o]=land(cx+X*cb-Y*sb,cy+X*sb+Y*cb);fine[o]-=(1-KEEP)*T[o];swell[o]-=(1-KEEP)*T[o];wide[o]-=(1-KEEP)*T[o];broad[o]-=(1-KEEP)*T[o]}
  // ground within 40 m of the line of play sets the contrast and the light, so both stay the same at every zoom
  const line=hole.line.map(toM),rad=t=>Math.min(6.2,1.7+t[2]*.16),shadow=t=>Math.min(9,t[2]*.32),local=(x,y)=>height(x,y)-(1-KEEP)*land(x,y),pts=[],seenAt=new Set();
  const lawn=features.filter(f=>/fairway|green|tee/.test(f.properties.k)).flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates[0]]:f.geometry.coordinates.map(p=>p[0])).map(r=>r.map(toM)).map(r=>({r,b:[Math.min(...r.map(p=>p[0])),Math.min(...r.map(p=>p[1])),Math.max(...r.map(p=>p[0])),Math.max(...r.map(p=>p[1]))]}));
@@ -125,17 +125,19 @@ async function render(id,view,features,hole){
  const dark=cv(gw,gh),lite=cv(gw,gh),dg=dark.getContext('2d'),lg=lite.getContext('2d'),dd=dg.createImageData(gw,gh),ld=lg.createImageData(gw,gh);
  const lx=-sx*FLAT,ly=-sy*FLAT,lz=UP,tone=Math.min(1.5,relief);
  const lam=(f,o,k)=>{const nx=-(f[o+1]-f[o-1])/2/cell*k,ny=-(f[o+gw]-f[o-gw])/2/cell*k;return(nx*lx+ny*ly+lz)/Math.sqrt(1+nx*nx+ny*ny)-lz};
- const deepest=105+20*tone; // even the darkest slope keeps its grass color
+ const steep=(f,o,k)=>{const nx=(f[o+1]-f[o-1])/2/cell*k,ny=(f[o+gw]-f[o-gw])/2/cell*k;return 1-1/Math.sqrt(1+nx*nx+ny*ny)};
+ const deepest=112+22*tone; // even the darkest slope keeps its grass color
  for(let j=0;j<gh;j++)for(let i=0;i<gw;i++){
   const o=Math.min(gh-2,Math.max(1,j))*gw+Math.min(gw-2,Math.max(1,i)),p=(j*gw+i)*4;
-  const v=.5*lam(fine,o,ex*.8)+.85*lam(broad,o,ex)+clamp((fine[o]-KEEP*T[o])*.03*ex/3,-.1,.1);
+  // Light on three sizes of shape, from ripples to whole slopes, then banks a little darker the steeper they are, and hollows darker and crests lighter than the ground around them.
+  const v=.45*lam(fine,o,ex*.85)+.45*lam(swell,o,ex)+.75*lam(broad,o,ex)-.2*steep(swell,o,ex)+clamp((swell[o]-wide[o])*.075*ex,-.24,.2)+clamp((fine[o]-KEEP*T[o])*.03*ex/3,-.1,.1);
   const e=(clamp((broad[o]+(1-KEEP)*T[o]-lo)/(hi-lo),0,1)-.5)*tone; // low ground a little darker, high ground a little lighter
-  const D=Math.max(0,-v)*1.1+Math.max(0,-e)*.09,Lt=Math.max(0,v)*.85+Math.max(0,e)*.12;
+  const D=Math.max(0,-v)*1.1+Math.max(0,-e)*.09,Lt=Math.max(0,v)*.95+Math.max(0,e)*.12;
   dd.data[p]=12;dd.data[p+1]=22;dd.data[p+2]=30;dd.data[p+3]=deepest*(1-Math.exp(-D*205/deepest));
-  ld.data[p]=255;ld.data[p+1]=246;ld.data[p+2]=214;ld.data[p+3]=Math.min(150,Lt*240);
+  ld.data[p]=255;ld.data[p+1]=246;ld.data[p+2]=214;ld.data[p+3]=Math.min(172,Lt*250);
  }
  dg.putImageData(dd,0,0);lg.putImageData(ld,0,0);
- const shade=a=>{reset(g);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.globalAlpha=a;g.drawImage(dark,0,0,OW,OH);g.globalCompositeOperation='soft-light';g.drawImage(lite,0,0,OW,OH);g.globalCompositeOperation='source-over';g.globalAlpha=a*.3;g.drawImage(lite,0,0,OW,OH);g.globalAlpha=1};
+ const shade=a=>{reset(g);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.globalAlpha=a;g.drawImage(dark,0,0,OW,OH);g.globalCompositeOperation='soft-light';g.drawImage(lite,0,0,OW,OH);g.globalCompositeOperation='source-over';g.globalAlpha=a*.2;g.drawImage(lite,0,0,OW,OH);g.globalAlpha=1};
 
  // ---- shapes
  const seen=(x,y,m)=>{const[a,c]=scr(x,y);return a>-m&&c>-m&&a<w+m&&c<h+m};
@@ -166,7 +168,7 @@ async function render(id,view,features,hole){
  const base=[[106,116,70],W,ch3],gc=cv(cw,ch),gg=gc.getContext('2d'),gd=gg.createImageData(cw,ch);
  { // close detail where there is good ground, wider averages where there is not
   const w1=blur(W,cw,ch,1.6*k),w2=blur(W,cw,ch,14*k),a=ch3.map(q=>[blur(q,cw,ch,1.6*k),blur(q,cw,ch,14*k)]);
-  for(let i=0;i<n;i++){const t=clamp((w1[i]-.25)*2,0,1),u=clamp(w2[i]*12,0,1);for(let q=0;q<3;q++)gd.data[i*4+q]=1.13*mix(mix(base[0][q],a[q][1][i]/w2[i],u),a[q][0][i]/w1[i],t)+4;gd.data[i*4+2]=Math.min(gd.data[i*4+2],Math.max(gd.data[i*4],gd.data[i*4+1]*.8)*.86);gd.data[i*4+3]=255}
+  for(let i=0;i<n;i++){const t=clamp((w1[i]-.25)*2,0,1),u=clamp(w2[i]*12,0,1);for(let q=0;q<3;q++)gd.data[i*4+q]=1.13*mix(mix(base[0][q],a[q][1][i]/w2[i],u),a[q][0][i]/w1[i],t)+4;gd.data[i*4]=Math.max(gd.data[i*4],gd.data[i*4+1]*.8);gd.data[i*4+2]=Math.min(gd.data[i*4+2],gd.data[i*4]*.8);gd.data[i*4+3]=255}
   gg.putImageData(gd,0,0)}
  g.imageSmoothingQuality='high';g.drawImage(gc,0,0,OW,OH);
  // blend a noise tile whose repeat covers `m` metres
