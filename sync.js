@@ -6,7 +6,7 @@
 // Where they are kept is up to `store`, which has read() and patch(changes), so moving from Clerk to a database means writing a new store and copying the same items over.
 {
 const LIMIT=8192-64; // Clerk keeps at most 8192 bytes for each person
-const SETTINGS=['playsLike','rings','contours','rendering','relief','elevation','hand','tees']; // localStorage names. "side" is left out because it depends on the size of the screen.
+const SETTINGS=['playsLike','rings','cards','contours','rendering','relief','elevation','hand','tees']; // localStorage names. "side" is left out because it depends on the size of the screen.
 const KEY=/^(bag|set\.\w+|fav\.[a-z0-9-]+(\/\d+\/\w+)?|plan\.[a-z0-9-]+\/\d+\/\w+)$/;
 const get=k=>{try{return localStorage.getItem(k)}catch{return null}},json=k=>{try{const v=JSON.parse(get(k));return v&&typeof v==='object'?v:null}catch{return null}};
 const b36=n=>Math.round(n).toString(36),int=s=>parseInt(s,36);
