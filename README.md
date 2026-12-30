@@ -4,8 +4,8 @@ Interactive maps of King County, WA golf courses. This is a static site with no 
 
 GitHub Pages publishes the root of `main`, so everything merged to `main` goes live.
 
-- `courses.json`: courses, holes and yardages
-- `tees.json`: each course's tees with length and rating, and where they sit on every hole
+- `courses/<id>.json`: one file per course, with its holes, yardages and photo bounds, and its tees with their length, rating and place on every hole. This is the file to edit.
+- `states/<state>.json`: the short list the page opens with. `node tools/build.mjs` makes it from `courses/`, and the site checks fail if it is out of date.
 - `geo/`, `topo/`: course shapes and contour data
 - `img/`, `scene/`: aerial photos and data for the rendered view
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
@@ -26,6 +26,8 @@ Clubs, saved plans, layer settings and favorites are always kept in the browser.
 Clerk holds 8 KB per person: about 60 saved plans if every note uses all 80 characters, and more with shorter notes. When an account is full the player is told, and the rest stays in the browser. To outgrow that, give `sync.js` a different `store` (`read` and `patch`) backed by a database, and copy the items across.
 
 ## Making a change
+
+After changing anything in `courses/`, run `node tools/build.mjs` and commit what it writes.
 
 Put each change on its own branch and open a pull request into `main` with auto-merge on. It merges once the **Site checks** job passes. To run the same checks locally (Node 22 or later, and Chrome):
 

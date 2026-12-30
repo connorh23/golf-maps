@@ -1,7 +1,8 @@
 // Checks the site without a browser: scripts parse, course data is sound, every file the app loads exists, and the site fits GitHub Pages.
 import {execFileSync} from 'node:child_process';
-import {existsSync,readFileSync,statSync} from 'node:fs';
+import {existsSync,readFileSync,readdirSync,statSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {lists} from '../../tools/build.mjs';
 import {syncProblems} from './sync.mjs';
 
 process.chdir(fileURLToPath(new URL('../..',import.meta.url)));
@@ -34,14 +35,15 @@ check(!key||(/^pk_(test|live)_[\w=-]+$/.test(key)&&/^[a-z0-9.-]+\$$/.test(Buffer
 try{const found=execFileSync('git',['grep','-lIE','sk_(test|live)_[A-Za-z0-9]{10}'],{encoding:'utf8'}).trim();problems.push(`Clerk secret key found in ${found}. Remove it and roll the key in the Clerk dashboard`)}catch(e){if(e.status!==1)throw e}
 
 // Courses, holes and the files each course loads
-const courses=json('courses.json')??[];
-check(courses.length>0,'courses.json: no courses');
-check(new Set(courses.map(c=>c.id)).size===courses.length,'courses.json: two courses share an id');
+const courses=readdirSync('courses').flatMap(f=>{const c=json(`courses/${f}`);check(!c||f===c.id+'.json',`courses/${f}: its id is ${c?.id}`);return c??[]});
+check(courses.length>0,'courses/: no courses');
 let holes=0;
 for(const c of courses){
-  const at=`courses.json: ${c.id}`;
+  const at=`courses/${c.id}.json`;
   check(/^[a-z0-9-]+$/.test(c.id),`${at}: bad id`);
   check(c.name,`${at}: no name`);
+  check(/^[A-Z]{2}$/.test(c.state),`${at}: bad state`);
+  check(Array.isArray(c.sets),`${at}: no sets`);
   for(const k of['bbox','img','wide']){const b=c[k];check(Array.isArray(b)&&b.length===4&&point(b.slice(0,2))&&point(b.slice(2))&&b[0]<b[2]&&b[1]<b[3],`${at}: bad ${k}`)}
   for(const s of c.sets??[]){
     check(new Set(s.holes.map(h=>h.n)).size===s.holes.length,`${at}: two holes share a number in "${s.name}"`);
@@ -56,9 +58,9 @@ for(const c of courses){
   for(const f of[`geo/${c.id}.json`,`topo/${c.id}.json`,`scene/${c.id}.json`]){if(existsSync(f))json(f);else problems.push(`${f} is missing`)}
 }
 // Tees: every list belongs to a course, runs from longest to shortest, and has a place for each tee on every hole, near that hole
-for(const [id,sets] of Object.entries(json('tees.json')??{})){
-  const c=courses.find(c=>c.id===id),at=`tees.json: ${id}`;
-  if(!c||sets.length!==c.sets.length){problems.push(`${at}: doesn't match courses.json`);continue}
+for(const c of courses){
+  const sets=c.tees,at=`courses/${c.id}.json tees`;if(!sets)continue;
+  if(sets.length!==c.sets.length){problems.push(`${at}: one list is needed for each set of holes`);continue}
   sets.forEach((d,i)=>{
     if(!d)return;
     check(d.tees.length>0&&new Set(d.tees.map(t=>t.id)).size===d.tees.length&&d.tees.every((t,k)=>t.id&&t.name&&t.yds>0&&(!k||t.yds<=d.tees[k-1].yds)),`${at}: bad tee list`);
@@ -68,6 +70,11 @@ for(const [id,sets] of Object.entries(json('tees.json')??{})){
       check(row.length===d.tees.length&&row.every(([y,...p])=>y>=20&&y<=800&&point(p.slice(0,2))&&Math.hypot((p[0]-h.green[0])*.675,p[1]-h.green[1])*121740<y+60),`${at} hole ${h.n}: a tee is missing or misplaced`);
     }
   });
+}
+// The short lists the page opens with are up to date, and stay short because every visitor loads one
+if(!problems.length)for(const [path,text] of Object.entries(lists(courses))){
+  check(existsSync(path)&&readFileSync(path,'utf8')===text,`${path} is out of date. Run node tools/build.mjs and commit what it writes`);
+  check(text.length<100e3,`${path} is ${Math.round(text.length/1e3)} KB; keep it under 100 KB`);
 }
 check(existsSync('img/county.jpg'),'img/county.jpg is missing');
 

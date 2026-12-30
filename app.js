@@ -1,4 +1,5 @@
-// courses.json: one record per course (sidebar + holes). geo/<id>.json: outlines. img/<id>.jpg: aerial photo.
+// states/wa.json: a short record per course for the list and the pins. courses/<id>.json: everything else about a course (sets of holes, photo bounds, tees), fetched when the course is opened
+// and then added to its short record, so `sets` is there only once that has loaded. geo/<id>.json: outlines. img/<id>.jpg: aerial photo.
 // topo/<id>.json: 1-foot contour lines, each [feet, lon, lat, dlon, dlat, ...] in millionths of a degree, every pair after the first relative to the one before.
 {
 const $=id=>document.getElementById(id);
@@ -66,12 +67,12 @@ function keepSaved(change){ // reads first, so a plan saved in another tab is no
  try{localStorage.setItem('plans',JSON.stringify(Object.fromEntries(saved)));return true}catch{saved=before;return false}
 }
 const savedAt=h=>saved.get(course.id+'/'+sub+'/'+h.n);
-// Tees. tees.json holds, for each course and set of holes, its tees from longest to shortest and, for each hole, their [yards, lng, lat, 1 when no tee box is mapped there]
+// Tees. A course's `tees` holds, for each set of holes, its tees from longest to shortest and, for each hole, their [yards, lng, lat, 1 when no tee box is mapped there]
 // in the same order. The tees a person plays are kept per set of holes; without a choice they are the longest ones, and without a list the mapped back tee.
-let teeData={},teePicks={},placing=false;
+let teePicks={},placing=false;
 function readTees(){try{const t=JSON.parse(localStorage.getItem('tees'));teePicks=t&&typeof t==='object'?t:{}}catch{teePicks={}}}
 readTees();
-const teesOf=(c=course,k=sub)=>teeData[c?.id]?.[k]||null;
+const teesOf=(c=course,k=sub)=>c?.tees?.[k]||null;
 const teeOf=(c=course,k=sub)=>{const l=teesOf(c,k)?.tees;return l?l.find(t=>t.id===teePicks[c.id+'/'+k])||l[0]:null};
 const teeRow=(h,c=course,k=sub)=>{const d=teesOf(c,k);return d?.holes[h.n]?.[d.tees.indexOf(teeOf(c,k))]||null};
 const teeSpot=h=>{const r=teeRow(h);return r?[r[1],r[2]]:h.line[0]};
@@ -704,12 +705,15 @@ function drawList(keep){
  const q=$('q').value.trim().toLowerCase();
  const hit=courses.filter(c=>(c.name+' '+c.city).toLowerCase().includes(q));
  const favorite=c=>isFav(c.id),courseRow=c=>{
-  const n=c.sets.reduce((t,s)=>t+s.holes.length,0);
-  const b=el('button',{onclick:()=>go(c.id)},el('b',{textContent:c.name}),el('span',{textContent:[c.city,n?n+' holes mapped':'Course view only',plannedIn(c)&&plannedIn(c)+' planned'].filter(Boolean).join(', ')}));
+  const b=el('button',{onclick:()=>go(c.id)},el('b',{textContent:c.name}),el('span',{textContent:[c.city,c.holes?c.holes+' holes mapped':'Course view only',plannedIn(c)&&plannedIn(c)+' planned'].filter(Boolean).join(', ')}));
   b.setAttribute('aria-current',c===course);return el('li',{},b,starButton(c.id,c.name))};
- const holeRows=q?[]:courses.flatMap(c=>c.sets.flatMap((s,k)=>s.holes.filter(h=>isFav(`${c.id}/${k}/${h.n}`)).map(h=>{
-  const name=`${c.name}, hole ${h.n}`;
-  return el('li',{},el('button',{onclick:()=>go(c.id,k,h.n)},el('b',{textContent:name}),el('span',{textContent:[c.sets.length>1&&s.name,h.par&&`Par ${h.par}`,teeYards(h,c,k)].filter(Boolean).join(', ')})),starButton(`${c.id}/${k}/${h.n}`,name))})));
+ // Favorite holes. What the row says about the hole comes with its course's file; until then it has only the name.
+ const holeRows=q?[]:courses.flatMap(c=>{
+  const row=(k,n,facts)=>{const name=`${c.name}, hole ${n}`;return el('li',{},el('button',{onclick:()=>go(c.id,k,n)},el('b',{textContent:name}),el('span',{textContent:facts})),starButton(`${c.id}/${k}/${n}`,name))};
+  if(c.sets)return c.sets.flatMap((s,k)=>s.holes.filter(h=>isFav(`${c.id}/${k}/${h.n}`)).map(h=>row(k,h.n,[c.sets.length>1&&s.name,h.par&&`Par ${h.par}`,teeYards(h,c,k)].filter(Boolean).join(', '))));
+  const keys=Object.keys(favs).filter(k=>k.startsWith(c.id+'/')&&isFav(k)).map(k=>k.split('/'));
+  if(keys.length)loadCourse(c).then(drawFavs,()=>{});
+  return keys.map(([,k,n])=>row(+k,n,c.city))});
  const top=[...hit.filter(favorite).map(courseRow),...holeRows],title=t=>el('li',{className:'group',textContent:t});
  $('list').replaceChildren(...(top.length?[title('Favorites'),...top]:[]),...(top.length&&hit.some(c=>!favorite(c))?[title('Courses')]:[]),...hit.filter(c=>!favorite(c)).map(courseRow));
  if(!q)$('list').prepend(el('li',{},el('button',{onclick:()=>go()},el('b',{textContent:'All courses'}),el('span',{textContent:'Show the county map'}))));
@@ -794,9 +798,25 @@ function setHash(){
  const t=course?course.id+(sub?`-course-${sub+1}`:'')+(hole?`-hole-${hole.n}`:''):'all';
  if(location.hash.slice(1)!==t)history.replaceState(null,'','#'+t);
 }
+// A course's own file is fetched once. A failed one is tried again the next time it is needed.
+const files=new Map();
+function courseFile(id){
+ if(!files.has(id)){const p=fetch(`courses/${id}.json`).then(r=>{if(!r.ok)throw Error(`courses/${id}.json`);return r.json()});files.set(id,p);p.catch(()=>files.delete(id))}
+ return files.get(id);
+}
+const loadCourse=async c=>c.sets?c:Object.assign(c,await courseFile(c.id));
+let trips=0;
 async function go(id,k=0,n){
  drawer(false);
- const c=courses.find(c=>c.id===id)||null,changed=!ready||c!==course;ready=true;
+ const c=courses.find(c=>c.id===id)||null,trip=++trips;
+ if(/^(Loading the course|This course did not load)/.test($('load').textContent))status('');
+ if(c&&!c.sets){
+  status('Loading the course');
+  try{await loadCourse(c)}catch{if(trip===trips){if(!ready){drawList();drawPins();fit(corners(county))}status('This course did not load. Check your connection and pick it again.')}return}
+  if(trip!==trips)return; // something else was picked meanwhile
+  status('');
+ }
+ const changed=!ready||c!==course;ready=true;
  course=c;sub=c&&c.sets[k]?k:0;hole=null;
  if(changed){clearArt();for(const e of ahead.values())e.art?.drop();ahead.clear();fairways=[];features=[];drawList();drawPins();map.getSource('geo').setData(empty);coarse=empty;dense=null;slope=SLOPE;slopeKey='';denseJob++;map.getSource('topo').setData(empty);
   for(const p of['photo','wide'])if(map.getLayer(p)){map.removeLayer(p);map.removeSource(p)}}
@@ -813,7 +833,8 @@ async function go(id,k=0,n){
   if(hole&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}
   drawArt()}}catch{if(me===loads)status('The outlines for this course did not load. Reload the page to try again.')}
 }
-function route(){const m=location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);go(m?.[1],m?.[2]?m[2]-1:0,m?.[3])}
+const place=()=>location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);
+function route(){const m=place();go(m?.[1],m?.[2]?m[2]-1:0,m?.[3])}
 
 // sync.js brought in changes from the person's account. The keys say what changed.
 addEventListener('account-data',e=>{
@@ -885,7 +906,8 @@ map.on('error',e=>{if(e.sourceId==='photo'||/img\//.test(e.error?.message||''))s
 map.on('data',e=>{if(e.sourceId==='photo'&&map.getSource('photo')&&map.isSourceLoaded('photo')&&$('load').textContent==='Loading satellite photo')status('')});
 map.on('load',async()=>{
  try{
-  const list=fetch('tees.json').then(r=>r.ok?r.json():{}).catch(()=>({})),d=await(await fetch('courses.json')).json();teeData=await list; // without the tee list, holes start from the mapped back tee
+  const first=place()?.[1];if(first&&first!=='all'&&/^[a-z0-9-]+$/.test(first))courseFile(first).catch(()=>{}); // the course in the address loads alongside the list
+  const r=await fetch('states/wa.json');if(!r.ok)throw 0;const d=await r.json();
   courses=d;const bs=d.map(c=>c.bbox);county=[0,1,2,3].map(i=>Math[i<2?'min':'max'](...bs.map(b=>b[i])));
  }catch{status('The course list did not load. Reload the page to try again.');return}
  map.addSource('county',{type:'image',url:new URL('img/county.jpg',location.href).href,coordinates:corners([-122.8,47.0,-121.5,47.92])});

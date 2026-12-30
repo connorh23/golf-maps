@@ -1,6 +1,6 @@
 // Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan and a favorite, a phone-sized screen, and signing in and out with a stand-in for Clerk.
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {readFile,readdir} from 'node:fs/promises';
 import {extname,join,normalize,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
@@ -22,7 +22,7 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base=`http://127.0.0.1:${server.address().port}/golf-maps/`;
-const courses=JSON.parse(await readFile(join(root,'courses.json'),'utf8'));
+const courses=await Promise.all((await readdir(join(root,'courses'))).map(async f=>JSON.parse(await readFile(join(root,'courses',f),'utf8'))));
 const course=courses.find(c=>c.sets.some(s=>s.holes.length>=9)),hole=course.sets.find(s=>s.holes.length>=9).holes[0];
 
 const FAKE_CLERK=`window.Clerk={load:async o=>{Clerk.options=o},addListener:f=>{Clerk.tell=f;f({user:null})},user:{id:'user_1',unsafeMetadata:{fav:{'${course.id}':'1'}},reload:async()=>{},updateMetadata:async({unsafeMetadata:m})=>{Clerk.sent=m}},openSignIn:()=>Clerk.tell({user:Clerk.user}),
@@ -36,6 +36,7 @@ async function visit(size,label){
   await page.setViewport(size);
   page.on('pageerror',e=>problems.push(`${label}: ${e.message}`));
   page.on('response',r=>{if(r.status()>=400)problems.push(`${label}: ${r.status()} ${r.url()}`)});
+  const files=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/courses/'))files.push(p)});
   page.on('requestfailed',r=>{if(r.failure()?.errorText!=='net::ERR_ABORTED')problems.push(`${label}: ${r.url()} ${r.failure()?.errorText}`)});
   const until=async(what,fn,...args)=>{
     try{await page.waitForFunction(fn,{timeout:45000},...args)}
@@ -44,6 +45,7 @@ async function visit(size,label){
   const loaded=()=>document.getElementById('load').hidden;
   await page.goto(base,{waitUntil:'load'});
   await until('the course list',names=>names.every(n=>document.body.textContent.includes(n)),courses.map(c=>c.name));
+  if(files.length)throw Error(`${label}: the list alone loaded ${files}`);
   if(await page.$eval('#account',e=>!!e.offsetParent))throw Error(`${label}: the account row shows without a Clerk key`);
   await page.evaluate(name=>[...document.querySelectorAll('button')].find(b=>b.querySelector('b')?.textContent===name).click(),course.name);
   await until('the course to open',id=>location.hash.startsWith('#'+id),course.id);
@@ -66,6 +68,8 @@ async function visit(size,label){
   await page.$eval('#fav',b=>b.click());
   await page.reload({waitUntil:'load'});
   await until('the favorite hole in the list',name=>[...document.querySelectorAll('#list b')].some(b=>b.textContent===name),`${course.name}, hole ${hole.n}`);
+  await until('the yards of the favorite hole',()=>/ yds$/.test(document.querySelector('#list .group+li span').textContent));
+  if(new Set(files).size>1)throw Error(`${label}: one course needs one file, not ${[...new Set(files)]}`);
   await until('the saved plan to load again',()=>document.getElementById('save').textContent.includes('Saved'));
   await until('the saved shot shape',()=>/\d+ yd (draw|fade)/.test(document.getElementById('shots').textContent));
   await until('the hole to finish loading',loaded);

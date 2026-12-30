@@ -93,7 +93,7 @@ function pickLight(pts,trees){
  return at*Math.PI/180;
 }
 
-// view: {lon, lat, bearing, w, h (metres), px (pixels per metre), img: photo bounds, relief: 0 to 3}. features: outlines from geo/<id>.json. hole: from courses.json
+// view: {lon, lat, bearing, w, h (metres), px (pixels per metre), img: photo bounds, relief: 0 to 3}. features: outlines from geo/<id>.json. hole: from courses/<id>.json
 async function render(id,view,features,hole){
  const[s,pic]=await Promise.all([load(id),photo(id,view.img)]);if(!stamps){makeStamps();makeTiles()}
  const{w,h,px}=view,relief=view.relief??1,b=view.bearing*Math.PI/180,cb=Math.cos(b),sb=Math.sin(b);
