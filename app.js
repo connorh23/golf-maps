@@ -80,7 +80,6 @@ try{const b=JSON.parse(localStorage.getItem('bag'));if(Array.isArray(b)&&b.lengt
 bag=bag||startBag();
 const inBag=()=>bag.filter(c=>c.club).sort((x,y)=>y.yds-x.yds);
 const teeClub=()=>bag.find(c=>c.club==='Driver')||inBag()[0]; // the club that sets the driver point
-const closest=d=>inBag().reduce((b,c)=>!b||Math.abs(c.yds-d)<Math.abs(b.yds-d)?c:b,null);
 function useBag(){ // after any change to the bag
  try{localStorage.setItem('bag',JSON.stringify(bag))}catch{}
  const t=teeClub(),d=t?t.yds:driver;
@@ -144,19 +143,34 @@ let arcTags=[],arcTimer=0;
 function hideArcs(ms=0){clearTimeout(arcTimer);const off=()=>{for(const t of arcTags)t.remove();arcTags=[];map.getSource('arcs').setData(empty)};ms?arcTimer=setTimeout(off,ms):off()}
 function showArcs(from,to){
  clearTimeout(arcTimer);
- const d=yards(from,to),all=inBag(),pickd=closest(d);if(!pickd||d<1){hideArcs();return}
+ const d=yards(from,to),up=upTo(from,to),all=inBag(),pickd=choose(d,up)?.c;if(!pickd||d<1){hideArcs();return}
+ const reach=c=>Math.max(5,c.yds-slopeYds(c.club,up)); // where the club's own distance comes down at the height of the target
  const longer=all.filter(c=>c.yds>pickd.yds).pop(),shorter=all.find(c=>c.yds<pickd.yds),dir=Math.atan2(to[1]-from[1],(to[0]-from[0])*kx(from));
  const point=(r,a)=>[from[0]+Math.cos(a)*r/MY/RAD/kx(from),from[1]+Math.sin(a)*r/MY/RAD];
  const set=[[longer,'range',1,1],[shorter,'range',1,-1],[pickd,'stock',-1,0]].filter(x=>x[0]);
- map.getSource('arcs').setData({type:'FeatureCollection',features:set.map(([c,k])=>{const s=Math.min(.75,Math.max(.16,38/c.yds));return{type:'Feature',properties:{k},geometry:{type:'LineString',coordinates:Array.from({length:33},(_,i)=>point(c.yds,dir-s+s*i/16))}}})});
+ map.getSource('arcs').setData({type:'FeatureCollection',features:set.map(([c,k])=>{const r=reach(c),s=Math.min(.75,Math.max(.16,38/r));return{type:'Feature',properties:{k},geometry:{type:'LineString',coordinates:Array.from({length:33},(_,i)=>point(r,dir-s+s*i/16))}}})});
  const p=map.project(from),q=map.project(to),L=Math.hypot(q.x-p.x,q.y-p.y)||1,ux=(q.x-p.x)/L,uy=(q.y-p.y)/L;
  while(arcTags.length<set.length)arcTags.push(new maplibregl.Marker({element:el('div',{className:'arc-tag'})}).setLngLat(from).addTo(map));
  while(arcTags.length>set.length)arcTags.pop().remove();
- set.forEach(([c,k,side,out],i)=>{const e=arcTags[i].getElement(),s=Math.min(.75,Math.max(.16,38/c.yds));e.textContent=`${c.club} ${c.yds}`;e.classList.toggle('stock',k==='stock');
+ set.forEach(([c,k,side,out],i)=>{const e=arcTags[i].getElement(),r=reach(c),s=Math.min(.75,Math.max(.16,38/r)),lands=Math.round(r);e.textContent=lands===c.yds?`${c.club} ${c.yds}`:`${c.club} lands ${lands}`;e.classList.toggle('stock',k==='stock');
   const push=out*(Math.abs(ux)*(e.offsetWidth/2+5)+Math.abs(uy)*15),edge=side*-1*(Math.abs(uy)*(e.offsetWidth/2+3)+Math.abs(ux)*13); // outward along the shot, and past the end of the arc
-  arcTags[i].setLngLat(point(c.yds,dir+side*s)).setOffset([ux*push-uy*edge,uy*push+ux*edge])});
+  arcTags[i].setLngLat(point(r,dir+side*s)).setOffset([ux*push-uy*edge,uy*push+ux*edge])});
  placeTags();
 }
+// "Plays like" distance. A ball comes down at an angle, so ground that is higher than the start stops it early and lower ground lets it fly on, by
+// height / tan(landing angle). Landing angles by club are the middle of TrackMan's PGA Tour and LPGA Tour averages; clubs it does not list sit between their neighbors.
+// (support.trackmangolf.com, Tour averages.) Wind, temperature, roll and how high the course is above sea level are not included.
+const LAND={Driver:37.5,'Mini driver':39,'2 wood':40,'3 wood':41,'4 wood':43,'5 wood':45,'7 wood':46,'9 wood':47,'11 wood':48,
+ '1 hybrid':43,'2 hybrid':44,'3 hybrid':45,'4 hybrid':46,'5 hybrid':47,'6 hybrid':48,'7 hybrid':48.5,'8 hybrid':48.5,
+ '1 iron':42,'2 iron':43,'3 iron':44,'4 iron':45.5,'5 iron':47,'6 iron':48,'7 iron':48.5,'8 iron':48.5,'9 iron':49,'Pitching wedge':50};
+let playsLike=true;try{playsLike=localStorage.getItem('playsLike')!=='false'}catch{}
+const slopeYds=(club,up)=>playsLike&&up?up/3/Math.tan((LAND[club]??51)*Math.PI/180):0; // yards that `up` feet add to a shot with this club
+// The club whose own distance best matches what the shot plays like with that club.
+function choose(d,up){
+ let best=null;for(const c of inBag()){const plays=d+slopeYds(c.club,up),off=Math.abs(c.yds-plays);if(!best||off<best.off)best={c,plays:Math.max(1,Math.round(plays)),off}}
+ return best;
+}
+const upTo=(a,b)=>{const u=heightAt(b)-heightAt(a);return u===u?Math.round(u)||0:null}; // feet, or null before the heights have loaded
 // Ground height in feet at a point, averaged over 3 m, once this course's height grid has loaded.
 let ground=null;
 function heightAt(p){
@@ -166,12 +180,13 @@ function heightAt(p){
 }
 function loadGround(){const c=course;if(ground?.id!==c.id)renderHole.load(c.id).then(s=>{if(c===course){ground={id:c.id,s};if(plan)measure()}}).catch(()=>{})} // without it, shots just show no height
 function measure(){
- const say=l=>{const more=[closest(l.d)?.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level'].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
+ const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level'].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
  const pts=[plan.tee,plan.drive,plan.green].filter(Boolean);
- const legs=pts.slice(1).map((p,i)=>({a:pts[i],b:p,d:Math.round(yards(pts[i],p)),up:(u=>u===u?Math.round(u)||0:null)(heightAt(p)-heightAt(pts[i]))}));
+ const legs=pts.slice(1).map((p,i)=>({a:pts[i],b:p,d:Math.round(yards(pts[i],p)),up:upTo(pts[i],p)}));
+ for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d}
  map.getSource('shots').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:pts}});
  while(tags.length<legs.length)tags.push(new maplibregl.Marker({element:el('div',{className:'yds'})}).setLngLat(legs[0].a).addTo(map));
- legs.forEach((l,i)=>{tags[i].setLngLat(l.b);tags[i].getElement().replaceChildren(`${l.d} yds`,...(l.up===null?[]:[el('i',{textContent:`${l.up>0?'+':l.up<0?'\u2212':''}${Math.abs(l.up)} ft`})]),el('small',{textContent:closest(l.d)?.club||''}))});
+ legs.forEach((l,i)=>{tags[i].setLngLat(l.b);tags[i].getElement().replaceChildren(`${l.d} yds`,...(l.up===null?[]:[el('i',{textContent:`${l.up>0?'+':l.up<0?'\u2212':''}${Math.abs(l.up)} ft`})]),el('small',{},...(playsLike&&l.up!==null?[el('b',{textContent:`Plays ${l.plays}`}),l.club&&' \u00b7 '+l.club].filter(Boolean):[l.club])))});
  $('shots').textContent=legs.length>1?`Start to driver point ${say(legs[0])}, then ${say(legs[1])} to the green point`:`Start to green point ${say(legs[0])}`;
  drawSave();drawRings();placeTags();
 }
@@ -203,7 +218,7 @@ try{const r=JSON.parse(localStorage.getItem('rings'));keepRings=r===true||!!(r?.
 const ringed=()=>plan?['drive','green'].filter(k=>plan[k]&&(keepRings||aimed===k)):[];
 function aim(k){aimed=k;drawRings();placeTags()}
 function drawRings(){
- const on=ringed();$('rings').hidden=!hole;$('rings').setAttribute('aria-pressed',keepRings);
+ const on=ringed();$('rings').hidden=$('plays').hidden=!hole;$('plays').setAttribute('aria-pressed',playsLike);$('rings').setAttribute('aria-pressed',keepRings);
  for(const m of movers){const b=m.getElement(),k=['drive','green'].find(k=>b.classList.contains(k));if(k)b.setAttribute('aria-pressed',aimed===k)}
  map.getSource('rings').setData({type:'FeatureCollection',features:on.flatMap(k=>ringsAt(plan[k]).map(({n,yds,unit})=>{const p=plan[k],r=yds/MY/RAD;
   return{type:'Feature',properties:{n,unit},geometry:{type:'Polygon',coordinates:[Array.from({length:73},(_,i)=>{const t=i%72*Math.PI/36;return[p[0]+Math.cos(t)*r/kx(p),p[1]+Math.sin(t)*r]})]}}}))});
@@ -612,6 +627,7 @@ $('colors').replaceChildren(...Object.entries(COLORS).map(([c,n])=>{const b=el('
 $('lines').onclick=()=>{outlined[surface()]=!outlined[surface()];drawOutlines()};
 $('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aim(null)};
 map.on('click',e=>{if(aimed&&!e.originalEvent.target.closest('.spot'))aim(null)});
+$('plays').onclick=()=>{playsLike=!playsLike;try{localStorage.setItem('playsLike',playsLike)}catch{}hideArcs();if(plan)measure()};
 $('elev').onclick=()=>setElev({on:!elev.on});
 $('elev-opacity').oninput=()=>setElev({opacity:+$('elev-opacity').value});
 $('relief').oninput=()=>{relief=+$('relief').value;try{localStorage.setItem('relief',relief)}catch{}clearTimeout(reliefTimer);reliefTimer=setTimeout(drawArt,140)};
