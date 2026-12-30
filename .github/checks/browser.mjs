@@ -86,7 +86,15 @@ async function visit(size,label){
   await until('the satellite view alone',()=>document.getElementById('art').getAttribute('aria-pressed')==='false'&&document.getElementById('load').hidden);
   // A drive from these tees has tall trees right in front of it.
   await page.goto(`${base}#jackson-park-golf-course-hole-5`);
-  await until('the warning about trees in the way of a shot',()=>/ ft trees? in the way$/.test(document.querySelector('.tree-tag.hit')?.textContent)&&/in the way/.test(document.getElementById('shots').textContent));
+  await until('the red outline and warning about trees in the way of a shot',()=>document.querySelector('.yds.bad .brief')&&/in the way/.test(document.getElementById('shots').textContent));
+  await page.$eval('.yds.bad',b=>b.click());
+  await until('the scorecard a pressed shot card opens into',()=>/ ft trees? in the way$/.test(document.querySelector('.yds.open .strip.hit')?.textContent)&&document.querySelectorAll('.yds.open').length===1);
+  await page.$eval('#cards',b=>b.click());
+  await until('every shot card open',()=>document.querySelectorAll('.yds.open').length===document.querySelectorAll('.yds').length);
+  await page.reload();
+  await until('the shot cards still open after a reload',()=>document.querySelector('.yds.open')&&!document.querySelector('.yds .brief'));
+  await page.$eval('#cards',b=>b.click());
+  await until('every shot card small again',()=>document.querySelector('.yds')&&!document.querySelector('.yds.open'));
   await page.close();
   console.log(`✓ ${label}`);
 }
