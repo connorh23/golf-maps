@@ -632,7 +632,7 @@ const setTopo=t=>{Object.assign(topo,t);try{localStorage.setItem('contours',JSON
 // Elevation labels are drawn as small pictures, since the page cannot load map fonts.
 map.on('styleimagemissing',e=>{
  const m=/^ft-([0-9a-f]{6})-(-?\d+)$/.exec(e.id);if(!m||map.hasImage(e.id))return;
- const c=document.createElement('canvas'),g=c.getContext('2d'),f='600 24px Barlow, system-ui, sans-serif',t=m[2]+' ft';
+ const c=document.createElement('canvas'),g=c.getContext('2d'),f='600 24px Archivo, system-ui, sans-serif',t=m[2]+' ft';
  g.font=f;c.width=Math.ceil(g.measureText(t).width)+12;c.height=32;
  g.font=f;g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=6;g.strokeStyle=m[1]==='15231c'?'#ffffff':'#10261d';g.fillStyle='#'+m[1];
  g.strokeText(t,c.width/2,17);g.fillText(t,c.width/2,17);
