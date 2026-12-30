@@ -41,14 +41,15 @@ async function visit(size,label){
   await until('the course to open',id=>location.hash.startsWith('#'+id),course.id);
   await page.goto(`${base}#${course.id}-hole-${hole.n}`);
   await until(`hole ${hole.n} with its shot markers`,n=>document.body.innerText.includes('Hole '+n)&&document.querySelectorAll('.maplibregl-marker').length>=2,hole.n);
-  await until('the satellite view',loaded);
+  await until('the hole to finish loading',loaded);
   await page.$eval('#save',b=>b.click());
   await page.reload({waitUntil:'load'});
   await until('the saved plan to load again',()=>document.getElementById('save').textContent.includes('Saved'));
-  await until('the satellite view',loaded);
+  await until('the hole to finish loading',loaded);
   await page.evaluate(()=>localStorage.clear());
-  await page.$eval('#art',b=>b.click());
   await until('the rendered view',()=>document.getElementById('art').getAttribute('aria-pressed')==='true'&&document.getElementById('load').hidden);
+  await page.$eval('#photo',b=>b.click());
+  await until('the satellite view alone',()=>document.getElementById('art').getAttribute('aria-pressed')==='false'&&document.getElementById('load').hidden);
   await page.close();
   console.log(`✓ ${label}`);
 }
