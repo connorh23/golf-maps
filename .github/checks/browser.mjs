@@ -52,6 +52,14 @@ async function visit(size,label){
   await until('the hole to finish loading',loaded);
   const spots={3:2,4:3,5:4}[hole.par];
   if(spots)await until(`${spots-1} target points on a par ${hole.par}`,n=>document.querySelectorAll('.spot').length===n,spots);
+  const lists=await page.$$eval('#tee option',l=>l.map(o=>o.value).filter(v=>v!=='hand'));
+  if(lists.length>1){
+    const bar=()=>page.$eval('#pick',e=>e.textContent),was=await bar(),shots=await page.$eval('#shots',e=>e.textContent);
+    await page.select('#tee',lists.at(-1));
+    await until('the hole from other tees',(was,shots)=>document.getElementById('pick').textContent!==was&&document.getElementById('shots').textContent!==shots,was,shots);
+    if(!await page.evaluate(v=>localStorage.getItem('tees').includes(v),lists.at(-1)))throw Error(`${label}: the tees picked were not kept`);
+    await page.select('#tee',lists[0]);
+  }
   await page.$eval('.bend',b=>{b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))});
   await until('a shaped shot',()=>/\d+ yd (draw|fade)/.test(document.getElementById('shots').textContent));
   await page.$eval('#save',b=>b.click());

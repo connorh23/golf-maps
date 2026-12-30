@@ -12,7 +12,7 @@ const corners=([w,s,e,n])=>[[w,n],[e,n],[e,s],[w,s]];
 
 const map=new maplibregl.Map({container:'map',attributionControl:false,maxZoom:19.5,minZoom:7,center:[-121.95,47.45],zoom:8.6,
  style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#24392c'}}]}});
-map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution:'Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP lidar. Course data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, Overture Maps Foundation'}));
+map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution:'Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP lidar. Course data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, Overture Maps Foundation. Tee data: <a href="https://opengolfapi.org/attribution">OpenGolfAPI</a>'}));
 map.addControl(new maplibregl.NavigationControl({visualizePitch:false}),'bottom-right');
 map.addControl(new maplibregl.ScaleControl({unit:'imperial'}),'bottom-left');
 map.touchPitch.disable();
@@ -41,7 +41,7 @@ function fit(points,bearing=0){
 // A dogleg is tilted up to 20 degrees when that makes it lie flatter, so it can be shown larger.
 function holeCamera(h,plan){
  const box=map.getContainer(),wide=box.clientWidth>box.clientHeight,base=bearingOf(h.line)-(wide?90:0);
- const pts=[...h.fit,...(plan?.pts||[]).slice(0,-1).map(t=>t.at)];
+ const pts=[...h.fit,...(plan?[plan.tee]:[]),...(plan?.pts||[]).slice(0,-1).map(t=>t.at)];
  let best=null;
  for(let t=0;t<=20;t+=2.5)for(const b of[base+t,base-t]){const f=frame(pts,b),gain=wide?f.tall:f.across;if(!best||gain<best.gain*.93)best={gain,b}}
  return{pts,...frame(pts,best.b),W:box.clientWidth,H:box.clientHeight};
@@ -66,6 +66,19 @@ function keepSaved(change){ // reads first, so a plan saved in another tab is no
  try{localStorage.setItem('plans',JSON.stringify(Object.fromEntries(saved)));return true}catch{saved=before;return false}
 }
 const savedAt=h=>saved.get(course.id+'/'+sub+'/'+h.n);
+// Tees. tees.json holds, for each course and set of holes, its tees from longest to shortest and, for each hole, their [yards, lng, lat, 1 when no tee box is mapped there]
+// in the same order. The tees a person plays are kept per set of holes; without a choice they are the longest ones, and without a list the mapped back tee.
+let teeData={},teePicks={},placing=false;
+function readTees(){try{const t=JSON.parse(localStorage.getItem('tees'));teePicks=t&&typeof t==='object'?t:{}}catch{teePicks={}}}
+readTees();
+const teesOf=(c=course,k=sub)=>teeData[c?.id]?.[k]||null;
+const teeOf=(c=course,k=sub)=>{const l=teesOf(c,k)?.tees;return l?l.find(t=>t.id===teePicks[c.id+'/'+k])||l[0]:null};
+const teeRow=(h,c=course,k=sub)=>{const d=teesOf(c,k);return d?.holes[h.n]?.[d.tees.indexOf(teeOf(c,k))]||null};
+const teeSpot=h=>{const r=teeRow(h);return r?[r[1],r[2]]:h.line[0]};
+const teeYards=(h,c,k)=>{const r=teeRow(h,c,k),a=r&&teeOf(c,k).about;return(a===1||a?.includes?.(+h.n)?'about ':'')+(r?.[0]??h.yds)+' yds'};
+// A start point that sits on none of the hole's tees was placed by hand. It stays put when other tees are picked; the rest follow the choice, saved plans included.
+const byHand=(h,p)=>!!p&&![h.line[0],...(teesOf()?.holes[h.n]||[]).map(r=>[r[1],r[2]])].some(q=>yards(p,q)<2);
+const startOf=(h,p)=>byHand(h,p)?p:teeSpot(h);
 const plannedIn=c=>{let n=0;for(const k of saved.keys())if(k.startsWith(c.id+'/'))n++;return n};
 // Favorites: courses by id and holes by the same key as their plan, each {on, at}. Removed ones stay with on:false, so that a removal can be told apart from one never added.
 let favs={};
@@ -142,7 +155,7 @@ function lineAhead(line,p){
 function startPoints(h,tee){
  const L=yards(tee,h.green),out=[];
  if(h.par===3||!(h.par>3)&&L-driver<25)return out;
- out.push(fairwaySpot(h,tee,h.line.slice(1),L-driver>=25?driver:Math.max(L/2,L-80)));
+ out.push(fairwaySpot(h,tee,lineAhead(h.line,tee),L-driver>=25?driver:Math.max(L/2,L-80)));
  if(h.par>=5&&out[0]){const from=out[0],left=yards(from,h.green),next=inBag().find(c=>c!==teeClub())?.yds||driver;out.push(fairwaySpot(h,from,lineAhead(h.line,from),Math.min(next,Math.max(left/2,left-100))))}
  return out.filter(Boolean);
 }
@@ -152,7 +165,7 @@ const MAX_PTS=8,shapeKey=(i,n)=>i===n-1?'green':i?'m'+(i-1):'drive';
 function targetsOf(s){const l=[s.drive,...(Array.isArray(s.mid)&&s.drive&&s.mid.every(isPoint)?s.mid.slice(0,MAX_PTS-2):[]),s.green].filter(Boolean);return l.map((at,i)=>({at,shape:goodShape(s.shape?.[shapeKey(i,l.length)])}))}
 const starts=()=>[plan.tee,...plan.pts.map(t=>t.at)]; // where each shot starts, then the end of the last
 const planKey=()=>course.id+'/'+sub+'/'+hole.n;
-function freshPlan(h){const s=savedAt(h);if(s)return{tee:s.tee,pts:targetsOf(s),note:s.note||'',moved:false};const tee=h.line[0];return{tee,pts:[...startPoints(h,tee),h.green].map(at=>({at,shape:null})),note:'',moved:false}}
+function freshPlan(h){const s=savedAt(h);if(s)return{tee:startOf(h,s.tee),pts:targetsOf(s),note:s.note||'',moved:false};const tee=teeSpot(h);return{tee,pts:[...startPoints(h,tee),h.green].map(at=>({at,shape:null})),note:'',moved:false}}
 // A new driver distance places the points short of the green again. Points that were added or taken away stay so.
 function replace(h,p){const f=startPoints(h,p.tee),n=p.pts.length-1;if(n)f.slice(0,n===f.length?n:1).forEach((at,i)=>p.pts[i].at=at);p.stale=false}
 function clearPlan(){stopBend();for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();map.getSource('shots').setData(empty);drawRings()}
@@ -161,7 +174,7 @@ function drawPlan(){
  loadGround();
  const key=planKey();plan=plans.get(key)||freshPlan(hole);
  if(plan.stale)replace(hole,plan);
- placePoints();measure();
+ placePoints();measure();drawTees();
 }
 // This hole's green, and whether a point is on it. A hole without a mapped green gets a 15 yard circle.
 function greenRings(){return features.filter(f=>f.properties.k==='green').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).find(g=>inside(hole.green,g))}
@@ -194,9 +207,9 @@ function placePoints(){
    if(!tee){let dragged=false;b.title='Drag to move, click for dispersion rings';b.addEventListener('pointerdown',()=>dragged=false);m.on('drag',()=>dragged=true);b.onclick=()=>{if(!dragged)aim(aimed===t?null:t)}}
    const moved=()=>{const p=m.getLngLat(),at=[p.lng,p.lat];if(tee)plan.tee=at;else{aimed=t;movePoint(t,at,was||=moveStart(t))}
     plan.moved=true;plans.set(key,plan);measure();if(!tee)showArcs(starts()[plan.pts.indexOf(t)],at)};
-   m.on('drag',moved);m.on('dragend',()=>{was=null;hideArcs(2500)});
+   m.on('drag',moved);m.on('dragend',()=>{was=null;hideArcs(2500);if(tee)stopPlacing()});
    b.onkeydown=e=>{const d={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(!d)return;
-    e.preventDefault();e.stopPropagation();const p=map.project(m.getLngLat());m.setLngLat(map.unproject([p.x+d[0]*4,p.y+d[1]*4]));moved();was=null;hideArcs(2500)};
+    e.preventDefault();e.stopPropagation();const p=map.project(m.getLngLat());m.setLngLat(map.unproject([p.x+d[0]*4,p.y+d[1]*4]));moved();was=null;hideArcs(2500);if(tee)stopPlacing()};
   }
   const b=m.getElement(),last=i===all.length-1;for(const[c,on]of[['tee',tee],['drive',!tee&&!last],['green',last]])b.classList.toggle(c,on);
   b.setAttribute('aria-label',(tee?'Start':pointName(i-1))+'. Drag it, or use the arrow keys, to move it.'+(tee?'':' Press it to select it and show its dispersion rings.'));
@@ -696,7 +709,7 @@ function drawList(keep){
   b.setAttribute('aria-current',c===course);return el('li',{},b,starButton(c.id,c.name))};
  const holeRows=q?[]:courses.flatMap(c=>c.sets.flatMap((s,k)=>s.holes.filter(h=>isFav(`${c.id}/${k}/${h.n}`)).map(h=>{
   const name=`${c.name}, hole ${h.n}`;
-  return el('li',{},el('button',{onclick:()=>go(c.id,k,h.n)},el('b',{textContent:name}),el('span',{textContent:[c.sets.length>1&&s.name,h.par&&`Par ${h.par}`,`${h.yds} yds`].filter(Boolean).join(', ')})),starButton(`${c.id}/${k}/${h.n}`,name))})));
+  return el('li',{},el('button',{onclick:()=>go(c.id,k,h.n)},el('b',{textContent:name}),el('span',{textContent:[c.sets.length>1&&s.name,h.par&&`Par ${h.par}`,teeYards(h,c,k)].filter(Boolean).join(', ')})),starButton(`${c.id}/${k}/${h.n}`,name))})));
  const top=[...hit.filter(favorite).map(courseRow),...holeRows],title=t=>el('li',{className:'group',textContent:t});
  $('list').replaceChildren(...(top.length?[title('Favorites'),...top]:[]),...(top.length&&hit.some(c=>!favorite(c))?[title('Courses')]:[]),...hit.filter(c=>!favorite(c)).map(courseRow));
  if(!q)$('list').prepend(el('li',{},el('button',{onclick:()=>go()},el('b',{textContent:'All courses'}),el('span',{textContent:'Show the county map'}))));
@@ -723,7 +736,7 @@ const drawer=on=>{document.body.classList.toggle('open',on);if(phone.matches)$('
 function drawBar(){
  const set=course?.sets[sub],hs=set?.holes||[];
  $('menu-name').textContent=course?.name||'Courses';$('dock').hidden=!course;document.body.classList.toggle('docked',!!course);
- $('pick').replaceChildren(el('b',{textContent:hole?`Hole ${hole.n}`:hs.length?'Pick a hole':'Course view'}),el('span',{textContent:hole?[hole.par&&`Par ${hole.par}`,`${hole.yds} yds`,hole.hcp&&`Hcp ${hole.hcp}`].filter(Boolean).join(', '):hs.length?`${hs.length} holes`:'Holes not mapped'}));
+ $('pick').replaceChildren(el('b',{textContent:hole?`Hole ${hole.n}`:hs.length?'Pick a hole':'Course view'}),el('span'));
  $('prev').hidden=$('next').hidden=!hs.length;
  $('name').textContent=course?.name||'';$('facts').replaceChildren();
  if(course){const k=hs.filter(savedAt).length;$('facts').append([course.city,set?.par&&`par ${set.par}`,k&&`plans saved for ${k} of ${hs.length} holes`].filter(Boolean).join(', '));
@@ -733,20 +746,44 @@ function drawBar(){
  $('subs').replaceChildren(...(course&&course.sets.length>1?course.sets.map((s,i)=>{const b=el('button',{textContent:s.name,onclick:()=>{sub=i;pick(null)}});b.setAttribute('aria-pressed',i===sub);return b}):[]));
  $('holes').replaceChildren(...hs.map(h=>{const b=el('button',{onclick:()=>pick(h)},el('span',{className:'num',textContent:h.n}),el('small',{textContent:h.par?`Par ${h.par}`:''}));
   const p=savedAt(h);f=isFav(`${course.id}/${sub}/${h.n}`);b.classList.toggle('planned',!!p);b.classList.toggle('fav',f);b.setAttribute('aria-label',`Hole ${h.n}${p?', plan saved':''}${f?', favorite':''}`);b.setAttribute('aria-current',h===hole);return b}));
- $('note').textContent=!course?'':hole&&!hole.pad?'No tee boxes are mapped for this hole, so the start point is a rougher guess.':hole?'':course.note||'';
+ drawTees();
+}
+// The tee menu, the line under the hole number and the note, which all go by the tees picked and whether this hole's start was placed by hand.
+const rating=t=>{const f=r=>`${r[0].toFixed(1)} / ${r[1]}`;return[t.men&&f(t.men),t.women&&'women '+f(t.women)].filter(Boolean).join(', ')};
+function drawTees(){
+ const hs=course?.sets[sub]?.holes||[],list=teesOf()?.tees,t=teeOf(),own=!!hole&&byHand(hole,(plans.get(planKey())||savedAt(hole))?.tee),row=hole&&teeRow(hole);
+ $('pick').lastChild.textContent=!hole?hs.length?`${hs.length} holes`:'Holes not mapped':[hole.par&&`Par ${hole.par}`,own?'own start point':teeYards(hole)+(t?` ${t.name}`:''),hole.hcp&&`Hcp ${hole.hcp}`].filter(Boolean).join(', ');
+ $('tee-row').hidden=!hs.length;
+ const opts=(list||[{id:'',name:'Back tees',none:true}]).map(t=>[t.id,t.none?'Back tees (no tee list for these holes)':[t.name,`${t.yds.toLocaleString('en-US')} yds`,rating(t)].filter(Boolean).join(' \u00b7 ')]);
+ if(hole)opts.push(['hand',own?'Placed by hand on this hole':'Place by hand on this hole']);
+ $('tee').replaceChildren(...opts.map(([value,textContent])=>el('option',{value,textContent})));$('tee').value=own||placing?'hand':t?.id||'';
+ $('note').textContent=!course?'':!hole?course.note||'':own?'':row?row[3]?'No tee box is mapped at this length, so the start point is measured along the hole. If it looks off, place it by hand.':'':hole.pad?'':'No tee boxes are mapped for this hole, so the start point is a rougher guess. If it looks off, place it by hand.';
+}
+function stopPlacing(){if(placing){placing=false;document.body.classList.remove('placing');if(/where you tee off/.test($('load').textContent))status('')}drawTees()}
+function placeStart(){placing=true;document.body.classList.add('placing');sheet(false);status(`${phone.matches?'Tap':'Click'} the map where you tee off`);drawTees()}
+// Moves the starts that were on a tee to the tees picked now, and draws them.
+function followTees(){
+ for(const[k,p]of plans){const h=k.startsWith(course.id+'/'+sub+'/')&&course.sets[sub].holes.find(h=>k===`${course.id}/${sub}/${h.n}`);if(h)p.tee=startOf(h,p.tee)}
+ drawList(true);drawHoles();if(hole){drawPlan();fitHole(hole);prepareSoon()}else drawTees();
+}
+function pickTee(id){
+ stopPlacing();if(id==='hand')return placeStart();
+ if(id){teePicks[course.id+'/'+sub]=id;try{localStorage.setItem('tees',JSON.stringify(teePicks))}catch{}}
+ if(hole&&byHand(hole,plan.tee)){plan.tee=teeSpot(hole);plan.moved=true;plans.set(planKey(),plan)}
+ followTees();
 }
 function drawHoles(){
  marks.forEach(m=>m.remove());
  const hs=course?.sets[sub]?.holes||[];
  marks=hs.filter(h=>h!==hole).map(h=>{const b=el('button',{className:'hole'+(hole?' off':''),textContent:h.n,onclick:()=>pick(h)});b.setAttribute('aria-label',`Hole ${h.n}`);
-  return new maplibregl.Marker({element:b}).setLngLat(h.line[0]).addTo(map)});
+  return new maplibregl.Marker({element:b}).setLngLat(teeSpot(h)).addTo(map)});
  const src=map.getSource('path');
  src.setData({type:'FeatureCollection',features:hs.filter(h=>h!==hole).flatMap(h=>{const p=savedAt(h),any=!!hole;
-  return p?[{type:'Feature',properties:{any,plan:1},geometry:{type:'LineString',coordinates:targetsOf(p).flatMap((t,i,l)=>flight(i?l[i-1].at:p.tee,t.at,t.shape))}},{type:'Feature',properties:{any,plan:2},geometry:{type:'MultiPoint',coordinates:targetsOf(p).map(t=>t.at)}}]
-   :[{type:'Feature',properties:{any,plan:0},geometry:{type:'LineString',coordinates:h.line}}]})});
+  return p?[{type:'Feature',properties:{any,plan:1},geometry:{type:'LineString',coordinates:targetsOf(p).flatMap((t,i,l)=>flight(i?l[i-1].at:startOf(h,p.tee),t.at,t.shape))}},{type:'Feature',properties:{any,plan:2},geometry:{type:'MultiPoint',coordinates:targetsOf(p).map(t=>t.at)}}]
+   :[{type:'Feature',properties:{any,plan:0},geometry:{type:'LineString',coordinates:[teeSpot(h),...lineAhead(h.line,teeSpot(h))]}}]})});
 }
 function pick(h,quiet){
- hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
+ if(placing)stopPlacing();hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
  holeView=null;slope=SLOPE;slopeKey='';h&&art?leaveArt():clearArt();drawBar();drawHoles();drawPlan();drawTopo();
  if(h){fitHole(h);useLines(h)}
  else{drawArt();const s=course.sets[sub];fit(course.sets.length>1?s.holes.flatMap(x=>x.fit):corners(course.bbox))}
@@ -781,10 +818,11 @@ function route(){const m=location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(
 // sync.js brought in changes from the person's account. The keys say what changed.
 addEventListener('account-data',e=>{
  const has=k=>e.detail.some(x=>x.startsWith(k));
- readSaved();readFavs();readBag();readPlaysLike();readRings();readHand();readContours();readArt();readElev();$('relief').value=relief;
+ readSaved();readFavs();readBag();readPlaysLike();readRings();readHand();readTees();readContours();readArt();readElev();$('relief').value=relief;
  if(!courses.length){driver=teeClub()?.yds||driver;return}
  if(has('bag')){useBag();if($('bag').open)drawBag()}
  if(has('plan.')){showPlanned();if(hole&&!plan?.moved)drawPlan()}else if(has('fav.'))drawFavs();
+ if(has('set.tees')&&course)followTees();
  if(has('set.')){hideArcs();drawHand();if(plan)measure();drawTopo();drawDense();drawArt()}
 });
 let noted='';
@@ -829,7 +867,10 @@ $('strength').oninput=()=>setTopo({strength:+$('strength').value});
 $('colors').replaceChildren(...Object.entries(COLORS).map(([c,n])=>{const b=el('button',{className:'dot',title:n,onclick:()=>setTopo({color:c})});b.dataset.c=c;b.style.setProperty('--c',c);b.setAttribute('aria-label',n);return b}));
 $('lines').onclick=()=>{outlined[surface()]=!outlined[surface()];drawOutlines()};
 $('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aim(null)};
-map.on('click',e=>{if(aimed&&!e.originalEvent.target.closest('.spot'))aim(null)});
+$('tee').onchange=e=>pickTee(e.target.value);
+addEventListener('keydown',e=>{if(e.key==='Escape')stopPlacing()});
+map.on('click',e=>{if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
+ if(aimed&&!e.originalEvent.target.closest('.spot'))aim(null)});
 $('plays').onclick=()=>{playsLike=!playsLike;try{localStorage.setItem('playsLike',playsLike)}catch{}hideArcs();if(plan)measure()};
 $('elev').onclick=()=>setElev({on:!elev.on});
 $('elev-opacity').oninput=()=>setElev({opacity:+$('elev-opacity').value});
@@ -844,7 +885,7 @@ map.on('error',e=>{if(e.sourceId==='photo'||/img\//.test(e.error?.message||''))s
 map.on('data',e=>{if(e.sourceId==='photo'&&map.getSource('photo')&&map.isSourceLoaded('photo')&&$('load').textContent==='Loading satellite photo')status('')});
 map.on('load',async()=>{
  try{
-  const d=await(await fetch('courses.json')).json();
+  const list=fetch('tees.json').then(r=>r.ok?r.json():{}).catch(()=>({})),d=await(await fetch('courses.json')).json();teeData=await list; // without the tee list, holes start from the mapped back tee
   courses=d;const bs=d.map(c=>c.bbox);county=[0,1,2,3].map(i=>Math[i<2?'min':'max'](...bs.map(b=>b[i])));
  }catch{status('The course list did not load. Reload the page to try again.');return}
  map.addSource('county',{type:'image',url:new URL('img/county.jpg',location.href).href,coordinates:corners([-122.8,47.0,-121.5,47.92])});

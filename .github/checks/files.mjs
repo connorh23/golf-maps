@@ -25,7 +25,7 @@ for(const [,url] of html.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)="(
 
 // Map data credits stay on the map
 const app=readFileSync('app.js','utf8');
-for(const credit of['openstreetmap.org/copyright','OpenStreetMap contributors','Overture Maps Foundation','USGS'])check(app.includes(credit),`app.js: the map credit "${credit}" is missing`);
+for(const credit of['openstreetmap.org/copyright','OpenStreetMap contributors','Overture Maps Foundation','OpenGolfAPI','USGS'])check(app.includes(credit),`app.js: the map credit "${credit}" is missing`);
 
 // Clerk: account.js holds a publishable key or nothing, and no tracked file holds a secret key. This repository is public.
 const key=readFileSync('account.js','utf8').match(/^const CLERK_KEY='(.*)';$/m)?.[1];
@@ -54,6 +54,20 @@ for(const c of courses){
   }
   for(const f of[`img/${c.id}.jpg`,`img/${c.id}-wide.jpg`,`scene/${c.id}.png`])check(existsSync(f)&&statSync(f).size>0,`${f} is missing or empty`);
   for(const f of[`geo/${c.id}.json`,`topo/${c.id}.json`,`scene/${c.id}.json`]){if(existsSync(f))json(f);else problems.push(`${f} is missing`)}
+}
+// Tees: every list belongs to a course, runs from longest to shortest, and has a place for each tee on every hole, near that hole
+for(const [id,sets] of Object.entries(json('tees.json')??{})){
+  const c=courses.find(c=>c.id===id),at=`tees.json: ${id}`;
+  if(!c||sets.length!==c.sets.length){problems.push(`${at}: doesn't match courses.json`);continue}
+  sets.forEach((d,i)=>{
+    if(!d)return;
+    check(d.tees.length>0&&new Set(d.tees.map(t=>t.id)).size===d.tees.length&&d.tees.every((t,k)=>t.id&&t.name&&t.yds>0&&(!k||t.yds<=d.tees[k-1].yds)),`${at}: bad tee list`);
+    for(const t of d.tees)for(const r of[t.men,t.women])check(!r||(r[0]>50&&r[0]<90&&r[1]>=55&&r[1]<=155),`${at}: bad rating for ${t.name}`);
+    for(const h of c.sets[i].holes){
+      const row=d.holes[h.n]??[];
+      check(row.length===d.tees.length&&row.every(([y,...p])=>y>=20&&y<=800&&point(p.slice(0,2))&&Math.hypot((p[0]-h.green[0])*.675,p[1]-h.green[1])*121740<y+60),`${at} hole ${h.n}: a tee is missing or misplaced`);
+    }
+  });
 }
 check(existsSync('img/county.jpg'),'img/county.jpg is missing');
 
