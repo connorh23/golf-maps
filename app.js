@@ -265,17 +265,19 @@ const RISE={Driver:.116,'Mini driver':.118,'2 wood':.12,'3 wood':.122,'4 wood':.
  '1 iron':.12,'2 iron':.125,'3 iron':.131,'4 iron':.143,'5 iron':.158,'6 iron':.162,'7 iron':.184,'8 iron':.192,'9 iron':.2,'Pitching wedge':.216};
 const FLIGHT=[0,.162,.341,.53,.712,.871,.976,.988,.861,.542,0],NEAR_MISS=15; // height at each tenth of the shot, as a share of the highest point; feet of clearance that still count as close
 const ballHeight=(club,yds,u)=>{const i=Math.min(9,Math.floor(u*10));return yds*3*(RISE[club]??.24)*(FLIGHT[i]+(FLIGHT[i+1]-FLIGHT[i])*(u*10-i))}; // feet above a level line to the target
+// A shaped shot covers everything between its aim line and its curve, since a ball that curves less than planned comes down in between.
 // The trees under a shot that the ball hits or only just clears: [{at, r: crown radius in m, h: height in ft, gap: feet between ball and tree, below 0 for a hit}], nearest the start first.
 function treesUnder(l){
  const s=ground?.id===course?.id&&ground.s;if(!s||l.up===null||l.d<20)return[];
  const xy=p=>[(p[0]-s.w)*s.kx,(s.n-p[1])*s.ky],[ax,ay]=xy(l.a),[bx,by]=xy(l.b),X=bx-ax,Y=by-ay,L=Math.hypot(X,Y),n=Math.ceil(l.d/1.5),sh=l.t.shape,z0=heightAt(l.a),path=[];
  const[ex,ey]=sh?endAt(sh,1):[1,0];
- for(let i=0;i<=n;i++){const u=i/n;if(u*l.d<10)continue;const[x,y]=xy(sh?offAim(l.a,l.b,sh,u*ex,ey*u**LATE):along(l.a,l.b,l.d*u));path.push([x,y,z0+l.up*u**1.5+ballHeight(l.club,l.d,u)])}
- const wide=L*(sh?Math.abs(ey):0)+7,found=[];
+ for(let i=0;i<=n;i++){const u=i/n;if(u*l.d<10)continue;const[x,y]=xy(sh?offAim(l.a,l.b,sh,u*ex,ey*u**LATE):along(l.a,l.b,l.d*u));const[X0,Y0]=sh?xy(offAim(l.a,l.b,sh,u*straightShare(sh),0)):[x,y];path.push([x,y,z0+l.up*u**1.5+ballHeight(l.club,l.d,u),X0-x,Y0-y])}
+ const wide=L*(sh?Math.abs(ey)*straightShare(sh):0)+7,far=L*(sh?straightShare(sh):1)+7,found=[];
  for(const[x,y,h]of s.T){
-  const f=((x-ax)*X+(y-ay)*Y)/L,e=Math.abs((x-ax)*Y-(y-ay)*X)/L;if(e>wide||f<0||f>L+7)continue;
+  const f=((x-ax)*X+(y-ay)*Y)/L,e=Math.abs((x-ax)*Y-(y-ay)*X)/L;if(e>wide||f<0||f>far)continue;
   const r=Math.min(6.2,1.7+h*.16);let gap=1e9,at=0,top;
-  for(let i=0;i<path.length;i++){const q=path[i],d=Math.hypot(q[0]-x,q[1]-y);if(d>=r)continue;top??=heightAt([s.w+x/s.kx,s.n-y/s.ky]);const g=q[2]-top-h*(1-.4*(d/r)**2)/.3048006096;if(g<gap){gap=g;at=i}}
+  for(let i=0;i<path.length;i++){const q=path[i],w=q[3]*q[3]+q[4]*q[4],k=w?Math.max(0,Math.min(1,((x-q[0])*q[3]+(y-q[1])*q[4])/w)):0,d=Math.hypot(q[0]+q[3]*k-x,q[1]+q[4]*k-y); // to the nearest point between curve and aim line
+   if(d>=r)continue;top??=heightAt([s.w+x/s.kx,s.n-y/s.ky]);const g=q[2]-top-h*(1-.4*(d/r)**2)/.3048006096;if(g<gap){gap=g;at=i}}
   if(gap<NEAR_MISS){const p=[s.w+x/s.kx,s.n-y/s.ky];if(!features.some(f=>['green','tee','bunker'].includes(f.properties.k)&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(g=>inside(p,g))))found.push({at:p,r,h:Math.round(h/.3048006096),gap,i:at})}
  }
  return found.sort((a,b)=>a.i-b.i);
