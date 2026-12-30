@@ -39,10 +39,11 @@ function ask({title,text=[],buttons,wide=false}){
  box.className=wide?'wide':'';box.replaceChildren(el('h2',{id:'ask-title',textContent:title}),...[text].flat().map(t=>typeof t==='string'?el('p',{textContent:t}):t),foot);
  if(!box.open)box.showModal();
 }
-function say(text,{ms=9000,button,run,closed,hint=false}={}){
+// bad: something went wrong. ms 0 keeps the note until it is closed.
+function say(text,{ms=9000,button,run,closed,hint=false,bad=false}={}){
  hush();const x=el('button',{className:'ico',innerHTML:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',onclick:()=>{hush();closed?.()}});x.setAttribute('aria-label','Close');
- note=el('div',{id:'toast'},el('span',{textContent:text}),...(button?[el('button',{className:'link',textContent:button,onclick:()=>{hush();run()}})]:[]),x);note.setAttribute('role','status');note.hint=hint;
- document.getElementById('main').append(note);noteTimer=setTimeout(hush,ms);
+ note=el('div',{id:'toast'},el('span',{textContent:text}),...(button?[el('button',{className:'link',textContent:button,onclick:()=>{hush();run()}})]:[]),x);note.setAttribute('role',bad?'alert':'status');note.hint=hint;note.bad=bad;note.classList.toggle('bad',bad);
+ document.getElementById('main').append(note);if(ms)noteTimer=setTimeout(hush,ms);
 }
 function hush(){clearTimeout(noteTimer);note?.remove();note=null}
 
@@ -165,7 +166,7 @@ function startTrial(){
  document.body.prepend(bar);document.body.classList.add('trying');pretend(mode);
 }
 
-const api=window.tiers={trying,on,check,stopSave,saved,holeOpened,account:null,
+const api=window.tiers={trying,on,check,stopSave,saved,holeOpened,say,calm:()=>{if(note?.bad)hush()},account:null,
  get tier(){return tier},get terrain(){return isPro()},get clubs(){return isPro()},
  // t: guest, free or pro. person: the signed-in user, or null. Called whenever the account service has news.
  set(t,person){

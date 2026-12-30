@@ -14,6 +14,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `limits.js`: what guests, free accounts and Pro get, and the switches that turn it on
 - `tiers.js`, `tiers.css`: the locks, limit windows, sign-up notes and Your data page
 - `sync.js`: keeps clubs, plans, settings and favorites in the player's account
+- `vendor/maplibre-gl-4.7.1/`: the map library, unchanged from npm, so the map does not depend on another site to start
 
 ## Accounts
 
@@ -25,7 +26,7 @@ Sign-in is optional, and the map works the same without it. The account row at t
 
 A `pk_test_` key works on the github.io address, but it is for testing: it allows 100 users and shows a "Development mode" label. A real launch needs a `pk_live_` key, which Clerk only issues for [a domain you own](https://clerk.com/docs/guides/development/deployment/production), with its DNS records and your own Google sign-in credentials set up. Accounts made with the test key don't carry over by themselves.
 
-Clubs, saved plans, layer settings and favorites are always kept in the browser. For someone signed in, `sync.js` also keeps them in their Clerk account (as `unsafeMetadata`), so they follow them to other devices.
+Clubs, saved plans, layer settings and favorites are always kept in the browser. Changes to a plan that aren't saved yet are kept there too, as `drafts`, and stay on that device. For someone signed in, `sync.js` also keeps them in their Clerk account (as `unsafeMetadata`), so they follow them to other devices.
 
 Clerk holds 8 KB per person: about 60 saved plans if every note uses all 80 characters, and more with shorter notes. When an account is full the player is told, and the rest stays in the browser. To outgrow that, give `sync.js` a different `store` (`read` and `patch`) backed by a database, and copy the items across.
 
