@@ -53,6 +53,9 @@ const bearingOf=l=>{const a=maplibregl.MercatorCoordinate.fromLngLat(l[0]),b=map
 
 // Shot planner: start (back tee), drive and green points, all draggable. Moved points are kept per hole until reload.
 let driver=250,fairways=[],plan=null,movers=[],tags=[];
+// What a hole looks like at first: rendering at half relief, white contours at medium density and 25% strength, no elevation colors, no outlines.
+// Changes a person makes are kept, but map settings saved before these defaults were chosen are dropped once.
+try{if(localStorage.getItem('look')!=='2'){for(const k of['rendering','relief','contours','elevation'])localStorage.removeItem(k);localStorage.setItem('look','2')}}catch{}
 const plans=new Map(); // points and notes changed since the page opened and not saved yet
 // Saved course plans: the three points and a note for each hole, kept in this browser. The key is course / set of holes / hole.
 let saved=new Map();
@@ -347,15 +350,15 @@ map.on('styleimagemissing',e=>{
 });
 
 // Illustrated rendering of the selected hole, laid over the photo. render.js draws it for the view that shows the whole hole.
-let art=false,features=[],artJob=0,artView=null;
-let relief=1,artMpp=0,detail=null,detailJob=0,reliefTimer=0;
-try{art=localStorage.getItem('rendering')==='1';const r=localStorage.getItem('relief');if(r!==null&&+r>=0&&+r<=3)relief=+r}catch{}
+let art=true,features=[],artJob=0,artView=null;
+let relief=1.5,artMpp=0,detail=null,detailJob=0,reliefTimer=0;
+try{art=localStorage.getItem('rendering')!=='0';const r=localStorage.getItem('relief');if(r!==null&&+r>=0&&+r<=3)relief=+r}catch{}
 $('relief').value=relief;
 const dropLayer=id=>{if(map.getLayer(id)){map.removeLayer(id);map.removeSource(id)}};
 function clearDetail(){detailJob++;detail=null;dropLayer('art-detail')}
 function clearArt(){artJob++;artView=null;clearDetail();dropLayer('art')}
 // Outlines are switched separately for the photo, the rendering (which shows the same shapes itself, so they start off) and the elevation colors.
-const outlined={photo:true,art:false,elev:true},surface=()=>!hole?'photo':elev.on?'elev':art?'art':'photo';
+const outlined={course:true,photo:false,art:false,elev:false},surface=()=>!hole?'course':elev.on?'elev':art?'art':'photo';
 const SHAPES={fairway:['#cdea7a',1.6,.07],tee:['#d3bcff',1.5,.2],bunker:['#ffd58a',1.4,.2],green:['#4df0a4',2.2,.16]}; // line color, line width, fill strength
 function drawOutlines(){
  const on=outlined[surface()];$('lines').setAttribute('aria-pressed',on);
