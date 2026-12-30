@@ -53,7 +53,18 @@ const bearingOf=l=>{const a=maplibregl.MercatorCoordinate.fromLngLat(l[0]),b=map
 
 // Shot planner: start (back tee), drive and green points, all draggable. Moved points are kept per hole until reload.
 let driver=250,fairways=[],plan=null,movers=[],tags=[];
-const plans=new Map();
+const plans=new Map(); // points and notes changed since the page opened and not saved yet
+// Saved course plans: the three points and a note for each hole, kept in this browser. The key is course / set of holes / hole.
+let saved=new Map();
+const isPoint=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite);
+function readSaved(){try{saved=new Map(Object.entries(JSON.parse(localStorage.getItem('plans'))||{}).filter(([,p])=>p&&isPoint(p.tee)&&isPoint(p.green)&&(p.drive===null||isPoint(p.drive))))}catch{saved=new Map()}}
+readSaved();
+function keepSaved(change){ // reads first, so a plan saved in another tab is not lost
+ readSaved();const before=new Map(saved);change(saved);
+ try{localStorage.setItem('plans',JSON.stringify(Object.fromEntries(saved)));return true}catch{saved=before;return false}
+}
+const savedAt=h=>saved.get(course.id+'/'+sub+'/'+h.n);
+const plannedIn=c=>{let n=0;for(const k of saved.keys())if(k.startsWith(c.id+'/'))n++;return n};
 // The bag: 13 clubs, putter not counted, each with the distance it usually goes. An empty name is an unused slot.
 const CLUBS={Woods:['Driver','Mini driver','2 wood','3 wood','4 wood','5 wood','7 wood','9 wood','11 wood'],Hybrids:['1 hybrid','2 hybrid','3 hybrid','4 hybrid','5 hybrid','6 hybrid','7 hybrid','8 hybrid'],
  Irons:['1 iron','2 iron','3 iron','4 iron','5 iron','6 iron','7 iron','8 iron','9 iron'],Wedges:['Pitching wedge','Gap wedge','Approach wedge','Sand wedge','Lob wedge',...[44,46,48,50,52,54,56,58,60,62,64].map(d=>d+'° wedge')]};
@@ -70,7 +81,7 @@ const closest=d=>inBag().reduce((b,c)=>!b||Math.abs(c.yds-d)<Math.abs(b.yds-d)?c
 function useBag(){ // after any change to the bag
  try{localStorage.setItem('bag',JSON.stringify(bag))}catch{}
  const t=teeClub(),d=t?t.yds:driver;
- if(d!==driver){driver=d;for(const p of plans.values())p.stale=true;if(hole)redrive()}else if(plan)measure();
+ if(d!==driver){driver=d;for(const[k,p]of plans)if(!saved.has(k))p.stale=true;if(hole)redrive()}else if(plan)measure();
 }
 driver=teeClub()?.yds||250;
 const RAD=Math.PI/180,MY=6371008.8*1.0936133; // yards
@@ -103,10 +114,10 @@ function drivePoint(h,tee){
  return at((best[0]+best[1])/2*step);
 }
 const planKey=()=>course.id+'/'+sub+'/'+hole.n;
-function freshPlan(h){const tee=h.line[0];return{tee,drive:drivePoint(h,tee),green:h.green,moved:false}}
+function freshPlan(h){const s=savedAt(h);if(s)return{tee:s.tee,drive:s.drive,green:s.green,note:s.note||'',moved:false};const tee=h.line[0];return{tee,drive:drivePoint(h,tee),green:h.green,note:'',moved:false}}
 function clearPlan(){for(const m of[...movers,...tags])m.remove();movers=[];tags=[];plan=null;aimed=null;hideArcs();map.getSource('shots').setData(empty);drawRings()}
 function drawPlan(){
- clearPlan();$('clubs').hidden=!hole;$('reset').hidden=true;if(!hole){$('shots').textContent='';return}
+ clearPlan();$('clubs').hidden=!hole;$('reset').hidden=true;drawSave();if(!hole){$('shots').textContent='';return}
  loadGround();
  const key=planKey();plan=plans.get(key)||freshPlan(hole);
  if(plan.stale){plan.drive=drivePoint(hole,plan.tee);plan.stale=false}
@@ -159,8 +170,26 @@ function measure(){
  while(tags.length<legs.length)tags.push(new maplibregl.Marker({element:el('div',{className:'yds'})}).setLngLat(legs[0].a).addTo(map));
  legs.forEach((l,i)=>{tags[i].setLngLat(l.b);tags[i].getElement().replaceChildren(`${l.d} yds`,...(l.up===null?[]:[el('i',{textContent:`${l.up>0?'+':l.up<0?'\u2212':''}${Math.abs(l.up)} ft`})]),el('small',{textContent:closest(l.d)?.club||''}))});
  $('shots').textContent=legs.length>1?`Start to driver point ${say(legs[0])}, then ${say(legs[1])} to the green point`:`Start to green point ${say(legs[0])}`;
- $('reset').hidden=!plan.moved;drawRings();placeTags();
+ drawSave();drawRings();placeTags();
 }
+// The save button, the note and what the hole card says about the plan.
+function drawSave(){
+ const s=hole&&savedAt(hole),now=s&&plan&&!plan.moved;
+ $('save').hidden=$('plan').hidden=!hole;$('reset').hidden=!plan?.moved;
+ $('save').classList.toggle('done',!!now);$('save').textContent=now?'\u2713 Saved':'Save plan';$('save').title=now?'Open the note and plan options':s?'Save your changes to this plan':'Save these shots for this hole';
+ const back=s?'Go back to the saved plan':'Reset the shot points';$('reset').title=back;$('reset').setAttribute('aria-label',back);
+ $('unplan').hidden=!s;
+ const note=plan?.note||'';if($('plan-note').value!==note)$('plan-note').value=note;
+ $('memo').textContent=note;$('memo').hidden=!note.trim();
+}
+function showPlanned(){drawList();drawBar();drawHoles()}
+function savePlan(){
+ const{tee,drive,green,note}=plan,key=planKey();
+ if(!keepSaved(m=>m.set(key,{tee,drive:drive||null,green,note:note.trim()}))){status('The plan could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000);return}
+ plans.delete(key);plan.note=note.trim();plan.moved=false;showPlanned();drawSave();
+}
+function dropPlan(){const key=planKey();if(keepSaved(m=>m.delete(key))){plan.moved=true;plans.set(key,plan);showPlanned();drawSave()}} // the points stay on the map until reset, so saving again undoes this
+addEventListener('storage',e=>{if(e.key!=='plans'||!courses.length)return;readSaved();showPlanned();if(hole&&!plan?.moved)drawPlan()});
 // Dispersion rings around a point a shot is aimed at: 10, 20 and 30 yards, or 10, 20, 30 and 60 feet when the shot is going into a green. The point being moved, or picked with a press, shows its rings until
 // it is let go by pressing the map elsewhere. With the switch in Layers on, every aim point keeps its rings.
 const YARD_RINGS=[10,20,30].map(n=>({n,yds:n,unit:'yds'})),FOOT_RINGS=[10,20,30,60].map(n=>({n,yds:n/3,unit:'ft'}));
@@ -462,7 +491,7 @@ function drawList(){
  const hit=courses.filter(c=>(c.name+' '+c.city).toLowerCase().includes(q));
  $('list').replaceChildren(...hit.map(c=>{
   const n=c.sets.reduce((t,s)=>t+s.holes.length,0);
-  const b=el('button',{onclick:()=>go(c.id)},el('b',{textContent:c.name}),el('span',{textContent:[c.city,n?n+' holes mapped':'Course view only'].filter(Boolean).join(', ')}));
+  const b=el('button',{onclick:()=>go(c.id)},el('b',{textContent:c.name}),el('span',{textContent:[c.city,n?n+' holes mapped':'Course view only',plannedIn(c)&&plannedIn(c)+' planned'].filter(Boolean).join(', ')}));
   b.setAttribute('aria-current',c===course);return el('li',{},b)}));
  if(!q)$('list').prepend(el('li',{},el('button',{onclick:()=>go()},el('b',{textContent:'All courses'}),el('span',{textContent:'Show the county map'}))));
  if(!hit.length)$('list').append(el('li',{id:'none',textContent:'No course matches that search.'}));
@@ -491,12 +520,12 @@ function drawBar(){
  $('pick').replaceChildren(el('b',{textContent:hole?`Hole ${hole.n}`:hs.length?'Pick a hole':'Course view'}),el('span',{textContent:hole?[hole.par&&`Par ${hole.par}`,`${hole.yds} yds`,hole.hcp&&`Hcp ${hole.hcp}`].filter(Boolean).join(', '):hs.length?`${hs.length} holes`:'Holes not mapped'}));
  $('prev').hidden=$('next').hidden=!hs.length;
  $('name').textContent=course?.name||'';$('facts').replaceChildren();
- if(course){$('facts').append([course.city,set?.par&&`par ${set.par}`].filter(Boolean).join(', '));
+ if(course){const k=hs.filter(savedAt).length;$('facts').append([course.city,set?.par&&`par ${set.par}`,k&&`plans saved for ${k} of ${hs.length} holes`].filter(Boolean).join(', '));
   if(course.web)$('facts').append('  ',el('a',{href:course.web,target:'_blank',rel:'noopener',textContent:'Website',style:'color:inherit'}))}
  $('whole').hidden=!hole;
  $('subs').replaceChildren(...(course&&course.sets.length>1?course.sets.map((s,i)=>{const b=el('button',{textContent:s.name,onclick:()=>{sub=i;pick(null)}});b.setAttribute('aria-pressed',i===sub);return b}):[]));
  $('holes').replaceChildren(...hs.map(h=>{const b=el('button',{onclick:()=>pick(h)},el('span',{className:'num',textContent:h.n}),el('small',{textContent:h.par?`Par ${h.par}`:''}));
-  b.setAttribute('aria-label',`Hole ${h.n}`);b.setAttribute('aria-current',h===hole);return b}));
+  const p=savedAt(h);b.classList.toggle('planned',!!p);b.setAttribute('aria-label',`Hole ${h.n}${p?', plan saved':''}`);b.setAttribute('aria-current',h===hole);return b}));
  $('note').textContent=!course?'':hole&&!hole.pad?'No tee boxes are mapped for this hole, so the start point is a rougher guess.':hole?'':course.note||'';
 }
 function drawHoles(){
@@ -505,7 +534,9 @@ function drawHoles(){
  marks=hs.filter(h=>h!==hole).map(h=>{const b=el('button',{className:'hole'+(hole?' off':''),textContent:h.n,onclick:()=>pick(h)});b.setAttribute('aria-label',`Hole ${h.n}`);
   return new maplibregl.Marker({element:b}).setLngLat(h.line[0]).addTo(map)});
  const src=map.getSource('path');
- src.setData({type:'FeatureCollection',features:hs.filter(h=>h!==hole).map(h=>({type:'Feature',properties:{any:!!hole},geometry:{type:'LineString',coordinates:h.line}}))});
+ src.setData({type:'FeatureCollection',features:hs.filter(h=>h!==hole).flatMap(h=>{const p=savedAt(h),any=!!hole;
+  return p?[{type:'Feature',properties:{any,plan:1},geometry:{type:'LineString',coordinates:[p.tee,p.drive,p.green].filter(Boolean)}},{type:'Feature',properties:{any,plan:2},geometry:{type:'MultiPoint',coordinates:[p.drive,p.green].filter(Boolean)}}]
+   :[{type:'Feature',properties:{any,plan:0},geometry:{type:'LineString',coordinates:h.line}}]})});
 }
 function pick(h,quiet){
  hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
@@ -557,14 +588,17 @@ function drawBag(){
   num.setAttribute('aria-label',`Distance for club ${i+1}, in yards`);
   const row=el('li',{className:c.club?'':'unused'},sel,num,el('span',{textContent:'yds'}));return row}));
 }
-$('clubs').onclick=()=>{drawBag();$('bag').showModal()};
+$('clubs').onclick=$('clubs-2').onclick=()=>{drawBag();$('bag').showModal()};
 $('bag-done').onclick=()=>$('bag').close();
 $('bag-sort').onclick=()=>{bag.sort((x,y)=>!x.club-!y.club||y.yds-x.yds);useBag();drawBag()};
 $('bag-reset').onclick=()=>{bag=startBag();useBag();drawBag()};
 $('bag').onclick=e=>{if(e.target===$('bag'))$('bag').close()};
 // A new driver distance re-places the driver point but keeps a start or green point that was moved.
-function redrive(){const p=plans.get(planKey());if(p){p.drive=drivePoint(hole,p.tee);p.stale=false}drawPlan()}
+function redrive(){const p=plans.get(planKey());if(p&&!savedAt(hole)){p.drive=drivePoint(hole,p.tee);p.stale=false}drawPlan()}
 $('reset').onclick=()=>{plans.delete(planKey());drawPlan()};
+$('save').onclick=()=>plan.moved||!savedAt(hole)?savePlan():sheet(!document.body.classList.contains('sheet'));
+$('unplan').onclick=dropPlan;$('memo').onclick=()=>sheet(true);
+$('plan-note').oninput=()=>{plan.note=$('plan-note').value;plan.moved=true;plans.set(planKey(),plan);drawSave()};
 $('whole').onclick=()=>pick(null);
 const step=d=>{const h=course.sets[sub].holes,i=hole?h.indexOf(hole)+d:d>0?0:h.length-1;pick(h[(i+h.length)%h.length])};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
@@ -603,7 +637,11 @@ map.on('load',async()=>{
  for(const[k,[color,,fill]]of Object.entries(SHAPES))map.addLayer({id:k+'-fill',type:'fill',source:'geo',filter:['==',['get','k'],k],paint:{'fill-color':color,'fill-opacity':fill,'fill-antialias':false}},FIRST_LINE);
  for(const[k,[color,w]]of Object.entries(SHAPES)){const f={type:'line',source:'geo',filter:['==',['get','k'],k],layout:{'line-join':'round'}};
   map.addLayer({...f,id:k+'-edge',paint:{'line-color':'#0c2419','line-width':wide(w+2),'line-opacity':.5,'line-blur':.6}});map.addLayer({...f,id:k,paint:{'line-color':color,'line-width':wide(w)}})}
- map.addLayer({id:'path',type:'line',source:'path',layout:{'line-cap':'round'},paint:{'line-color':'#fff','line-width':1.5,'line-dasharray':[2,2],'line-opacity':['case',['get','any'],.25,.7]}});
+ const faint=o=>['case',['get','any'],o*.35,o],kind=n=>['==',['get','plan'],n];
+ map.addLayer({id:'path',type:'line',source:'path',filter:kind(0),layout:{'line-cap':'round'},paint:{'line-color':'#fff','line-width':1.5,'line-dasharray':[2,2],'line-opacity':['case',['get','any'],.25,.7]}});
+ // Saved plans of the other holes: a solid line through their points.
+ map.addLayer({id:'plans-edge',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#10261d','line-width':5,'line-opacity':faint(.5)}});map.addLayer({id:'plans',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#fff','line-width':2.5,'line-opacity':faint(1)}});
+ map.addLayer({id:'plans-dot',type:'circle',source:'path',filter:kind(2),paint:{'circle-radius':4.5,'circle-color':'#e23b2e','circle-stroke-color':'#fff','circle-stroke-width':2,'circle-opacity':faint(1),'circle-stroke-opacity':faint(1)}});
  for(const s of[1,2,10,50])map.addLayer({id:`label-topo-${s}`,type:'symbol',source:'topo',filter:only(s),layout:{'symbol-placement':'line','symbol-spacing':260,'icon-rotation-alignment':'map','icon-keep-upright':true,'icon-padding':6}});drawTopo();
  map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#ff9a4d','fill-opacity':.09}});
  map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#10261d','line-width':4.5,'line-opacity':.45}});
