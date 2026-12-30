@@ -68,6 +68,9 @@ async function visit(size,label){
   await page.type('.aim-name input','Tall fir');
   await page.keyboard.press('Enter');
   await until('the name of the aim point',()=>document.querySelector('.bend-tag b')?.textContent==='Tall fir'&&!document.querySelector('.aim-name'));
+  const cardAt=()=>page.$eval('.yds',e=>{const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]}),[cardX,cardY]=await cardAt(),down=cardY<400?120:-120;
+  await page.mouse.move(cardX,cardY);await page.mouse.down();await page.mouse.move(cardX,cardY+down,{steps:5});await page.mouse.up();
+  const dropped=await cardAt();if(Math.abs(dropped[1]-cardY-down)>3)throw Error(`${label}: a shot card dragged by ${down} moved by ${dropped[1]-cardY}`);
   await page.$eval('#save',b=>b.click());
   await page.$eval('#fav',b=>b.click());
   await page.reload({waitUntil:'load'});
@@ -76,6 +79,7 @@ async function visit(size,label){
   if(new Set(files).size>1)throw Error(`${label}: one course needs one file, not ${[...new Set(files)]}`);
   await until('the saved plan to load again',()=>document.getElementById('save').textContent.includes('Saved'));
   await until('the saved aim point',()=>document.getElementById('shots').textContent.includes('aim at Tall fir'));
+  await until('the shot card where it was dropped',([x,y])=>{const r=document.querySelector('.yds').getBoundingClientRect();return Math.hypot(r.x+r.width/2-x,r.y+r.height/2-y)<4},dropped);
   await until('the saved shot shape',()=>/\d+ yd (draw|fade)/.test(document.getElementById('shots').textContent));
   await until('the hole to finish loading',loaded);
   await page.evaluate(()=>localStorage.clear());
