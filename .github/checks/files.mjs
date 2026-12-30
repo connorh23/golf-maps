@@ -12,7 +12,7 @@ const json=path=>{try{return JSON.parse(readFileSync(path,'utf8'))}catch(e){prob
 const point=p=>Array.isArray(p)&&p.length===2&&p[0]>-123&&p[0]<-121&&p[1]>46.9&&p[1]<48;
 
 // Scripts parse
-for(const file of['app.js','render.js','contour.js','account.js','sync.js']){
+for(const file of['app.js','render.js','contour.js','account.js','sync.js','limits.js','tiers.js']){
   try{execFileSync(process.execPath,['--check',file],{stdio:'pipe'})}catch(e){problems.push(`${file} does not parse:\n${e.stderr}`)}
 }
 
@@ -23,6 +23,13 @@ for(const [,url] of html.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)="(
   check(!url.startsWith('/')&&!url.startsWith('http:'),`index.html: use a relative path or https for ${url}`);
   check(existsSync(url.split(/[?#]/)[0]),`index.html: ${url} is missing`);
 }
+
+// Nothing is locked before there is a way to pay for it
+await import('../../limits.js');
+const{on,plans,checkout}=globalThis.golfLimits;
+check(!on.pro||/^https:|^api\//.test(checkout),'limits.js: `pro` is on but `checkout` has no address, so nobody could upgrade');
+check(!on.pro||on.limits,'limits.js: `pro` needs `limits` on as well');
+check(plans.guest>0&&plans.guest<plans.free&&plans.free<plans.pro,'limits.js: each kind of player should be able to save more plans than the one before');
 
 // Map data credits stay on the map
 const app=readFileSync('app.js','utf8');

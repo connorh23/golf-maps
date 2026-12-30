@@ -4,7 +4,7 @@
 const CLERK_KEY='pk_test_Y29ycmVjdC1odW1wYmFjay00NTE1LmNsZXJrLmFjY291bnRzLmRldiQ';
 
 (async()=>{
- if(!CLERK_KEY)return;
+ if(!CLERK_KEY||tiers.trying)return;
  const row=document.getElementById('account'),signIn=document.getElementById('sign-in'),user=document.getElementById('user');
  const appearance={variables:{colorPrimary:'var(--pick)',colorPrimaryForeground:'var(--onpick)',colorBackground:'var(--bg)',colorForeground:'var(--ink)',colorMutedForeground:'var(--soft)',colorNeutral:'var(--ink)',colorInput:'var(--bg)',colorInputForeground:'var(--ink)',fontFamily:'Barlow,system-ui,sans-serif',borderRadius:'8px'}};
  try{
@@ -14,6 +14,8 @@ const CLERK_KEY='pk_test_Y29ycmVjdC1odW1wYmFjay00NTE1LmNsZXJrLmFjY291bnRzLmRldiQ
   await Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor},appearance,afterSignOutUrl:location.pathname}); // without this Clerk goes to / after signing out, which is outside this site on GitHub Pages
  }catch(e){console.warn('Sign-in is not available.',e);return}
  let shown=false;
+ const openSignIn=()=>Clerk.openSignIn({withSignUp:true,fallbackRedirectUrl:location.href,signUpFallbackRedirectUrl:location.href}); // back to the same hole
+ tiers.account={signIn:openSignIn,remove:()=>Clerk.user.delete(),raw:()=>Clerk.user.unsafeMetadata,info:()=>({name:Clerk.user.fullName||'',email:Clerk.user.primaryEmailAddress?.emailAddress||'',since:Clerk.user.createdAt})};
  Clerk.addListener(({user:who})=>{
   signIn.hidden=!!who;user.hidden=!who;row.hidden=false;
   if(who&&!shown)Clerk.mountUserButton(user,{showName:true});
@@ -22,6 +24,7 @@ const CLERK_KEY='pk_test_Y29ycmVjdC1odW1wYmFjay00NTE1LmNsZXJrLmFjY291bnRzLmRldiQ
   // Clerk keeps the person's clubs, plans, settings and favorites as "unsafe metadata": only they can read it through this page, and they can change it, which is fine for their own data.
   if(who)accountSync.start(who.id,{read:async()=>{await Clerk.user.reload();return Clerk.user.unsafeMetadata},patch:changes=>Clerk.user.updateMetadata({unsafeMetadata:changes})});
   else accountSync.stop();
+  if(who!==undefined)tiers.set(!who?'guest':who.publicMetadata?.pro===true?'pro':'free',who); // publicMetadata can't be changed from the browser, only in the Clerk dashboard. undefined: Clerk is still working it out
  });
- signIn.onclick=()=>Clerk.openSignIn({withSignUp:true,fallbackRedirectUrl:location.href,signUpFallbackRedirectUrl:location.href}); // back to the same hole
+ signIn.onclick=openSignIn;
 })();

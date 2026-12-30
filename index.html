@@ -7,6 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="tiers.css">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#10201a);--ink:light-dark(#10261d,#eef4ee);--soft:light-dark(#52655c,#a5b8ad);--line:light-dark(#d9e1db,#2a3f35);--pick:light-dark(#134a35,#d8f05a);--onpick:light-dark(#ffffff,#10201a);--hover:light-dark(#eef4ec,#1a3027);--head:#134a35;--flag:#e23b2e}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -118,7 +119,7 @@ body:not(.docked) #tools{display:none}
  <aside id="side" aria-label="Golf courses">
   <header><h1>King County golf</h1><button class="ico" id="fold" aria-label="Hide the course list" title="Hide the course list"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><input id="q" type="search" placeholder="Search course or city" aria-label="Search course or city" autocomplete="off"></header>
   <ul id="list"></ul>
-  <div id="account" hidden><button class="btn" id="sign-in">Sign in</button><div id="user" hidden></div><p id="sync-note" role="status"></p></div>
+  <div id="account" hidden><button class="btn" id="sign-in">Sign in</button><div id="user" hidden></div><p id="sync-note" role="status"></p><button class="link" id="my-data" hidden>Your data</button></div>
  </aside>
  <button id="shade" aria-label="Close course list"></button>
  <main id="main">
@@ -151,12 +152,15 @@ body:not(.docked) #tools{display:none}
 </div>
 <dialog id="bag" aria-labelledby="bag-title">
  <h2 id="bag-title">My clubs</h2>
- <p>Pick 13 clubs and how far you usually hit each one. The putter isn't counted. Changes are saved in this browser, and in your account when you are signed in.</p>
+ <p id="bag-text">Pick 13 clubs and how far you usually hit each one. The putter isn't counted. Changes are saved in this browser, and in your account when you are signed in.</p>
  <div class="seg" id="hand" role="group" aria-label="Which hand you play"><button id="hand-right" aria-pressed="true">Right-handed</button><button id="hand-left" aria-pressed="false">Left-handed</button></div>
+ <div id="bag-pro"><p>Every shot shows its distance. With Pro you can also save how far you hit 13 clubs, and each shot suggests one.</p><button class="btn main" id="bag-see">See what Pro adds</button></div>
  <ol id="bag-list"></ol>
  <div id="bag-foot"><button class="btn" id="bag-sort">Sort by distance</button><button class="btn" id="bag-reset">Start over</button><button class="btn" id="bag-done">Done</button></div>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="limits.js"></script>
+<script src="tiers.js"></script>
 <script src="render.js"></script>
 <script src="contour.js"></script>
 <script src="app.js"></script>

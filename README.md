@@ -8,8 +8,10 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `states/<state>.json`: the short list the page opens with. `node tools/build.mjs` makes it from `courses/`, and the site checks fail if it is out of date.
 - `geo/`, `topo/`: course shapes and contour data
 - `img/`, `scene/`: aerial photos and data for the rendered view
-- `topo/<id>-sample.json`, `scene/<id>-sample.png`: the terrain around the course's three `sample` holes, for people without Pro. `tools/build.mjs` makes these too. The app doesn't use them yet.
+- `topo/<id>-sample.json`, `scene/<id>-sample.png`: the terrain around the course's three `sample` holes, for people without Pro. `tools/build.mjs` makes these too. The app uses them once the `pro` switch is on.
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
+- `limits.js`: what guests, free accounts and Pro get, and the switches that turn it on
+- `tiers.js`, `tiers.css`: the locks, limit windows, sign-up notes and Your data page
 - `sync.js`: keeps clubs, plans, settings and favorites in the player's account
 
 ## Accounts
@@ -25,6 +27,23 @@ A `pk_test_` key works on the github.io address, but it is for testing: it allow
 Clubs, saved plans, layer settings and favorites are always kept in the browser. For someone signed in, `sync.js` also keeps them in their Clerk account (as `unsafeMetadata`), so they follow them to other devices.
 
 Clerk holds 8 KB per person: about 60 saved plans if every note uses all 80 characters, and more with shorter notes. When an account is full the player is told, and the rest stays in the browser. To outgrow that, give `sync.js` a different `store` (`read` and `patch`) backed by a database, and copy the items across.
+
+## Free, account and Pro
+
+Everything about limits is **off**, so every visitor gets everything. The switches are in `limits.js`:
+
+| Switch | Turns on | When |
+| --- | --- | --- |
+| `limits` | 3 saved plans for a guest, 18 for a free account | Real accounts |
+| `prompts` | Two small notes that suggest an account | Real accounts |
+| `data` | The Your data page, and a question about what to keep after signing out | Real accounts |
+| `pro` | Terrain and saved clubs for Pro only, and one course at a time for everyone else | Paid launch |
+
+To try them, open the site with `?try=guest`, `?try=free` or `?try=pro`. A trial run uses pretend data and a pretend account that stay in the tab. It stops working once `pro` is on.
+
+Without Pro, shots show their distance and no club. Clubs someone saved earlier are kept, and come back with Pro.
+
+These checks run in the browser, so they steer people but don't protect anything. The server has to check account limits and Pro files too. To give someone Pro by hand, set `{"pro": true}` in their **public** metadata in the Clerk dashboard.
 
 ## Free and paid files
 

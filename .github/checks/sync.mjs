@@ -16,9 +16,9 @@ function account(max=8192){
 function browser(){
   const kept=new Map(),notes=[];
   const localStorage={getItem:k=>kept.has(k)?kept.get(k):null,setItem:(k,v)=>void kept.set(k,String(v)),removeItem:k=>void kept.delete(k)};
-  const box={localStorage,TextEncoder,setTimeout,clearTimeout,console:{warn(){}},document:{addEventListener(){},hidden:false},addEventListener(){},CustomEvent:class{constructor(type,o){this.type=type;this.detail=o.detail}},dispatchEvent:e=>{if(e.type==='account-note')notes.push(e.detail.text)}};
+  const box={localStorage,TextEncoder,setTimeout,clearTimeout,console:{warn(){}},document:{addEventListener(){},hidden:false},addEventListener(){},CustomEvent:class{constructor(type,o){this.type=type;this.detail=o?.detail}},dispatchEvent:e=>{if(e.type==='account-note')notes.push(e.detail.text)}};
   box.window=box;vm.runInNewContext(code,box);
-  const b={notes,get:k=>JSON.parse(kept.get(k)??'null'),set:(k,v)=>kept.set(k,JSON.stringify(v)),
+  const b={notes,clear:()=>box.accountSync.clear(),get:k=>JSON.parse(kept.get(k)??'null'),set:(k,v)=>kept.set(k,JSON.stringify(v)),
     async sync(id,store){box.accountSync.stop();box.accountSync.start(id,store);await wait(15);box.accountSync.stop()}};
   return b;
 }
@@ -53,6 +53,10 @@ export async function syncProblems(){
   is('nothing is sent when nothing changed',store.writes-writes,0);
   store.data.plan.x['0/8']='from a later version';await A.sync('u1',store);await A.sync('u1',store);
   is('an item this version cannot read is left alone',store.data.plan.x['0/8'],'from a later version');
+
+  const saved=structuredClone(store.data);A.clear();await A.sync('u1',store);
+  is('emptying a browser and signing in again deletes nothing from the account',store.data,saved);
+  is('and brings everything back',A.get('plans')?.['x/0/3'].note,'newer');
 
   for(const max of[8192,7000]){
     const full=account(max),D=browser(),many={};for(let i=1;i<=120;i++)many[`the-golf-club-at-newcastle/0/${i}`]=plan('n'.repeat(80),1.7e12+i*1000);
