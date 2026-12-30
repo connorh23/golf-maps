@@ -19,7 +19,7 @@ Sign-in is optional, and the map works the same without it. The account row at t
 
 A `pk_test_` key works on the github.io address, but it is for testing: it allows 100 users and shows a "Development mode" label. A real launch needs a `pk_live_` key, which Clerk only issues for [a domain you own](https://clerk.com/docs/guides/development/deployment/production), with its DNS records and your own Google sign-in credentials set up. Accounts made with the test key don't carry over by themselves.
 
-Clubs, settings and saved plans still live in the browser, not in the account.
+Clubs, settings, saved plans and favorites still live in the browser, not in the account.
 
 ## Making a change
 

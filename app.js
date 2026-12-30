@@ -68,6 +68,21 @@ function keepSaved(change){ // reads first, so a plan saved in another tab is no
 }
 const savedAt=h=>saved.get(course.id+'/'+sub+'/'+h.n);
 const plannedIn=c=>{let n=0;for(const k of saved.keys())if(k.startsWith(c.id+'/'))n++;return n};
+// Favorites: courses by id and holes by the same key as their plan, each {on, at}. Removed ones stay with on:false, so that a removal can be told apart from one never added.
+let favs={};
+function readFavs(){try{favs=Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('favorites'))||{}).filter(([,f])=>f&&typeof f.on==='boolean'&&f.at>0))}catch{favs={}}}
+readFavs();
+const isFav=k=>!!favs[k]?.on;
+function setFav(k,on){
+ readFavs();const before=favs;favs={...favs,[k]:{on,at:Date.now()}};
+ try{localStorage.setItem('favorites',JSON.stringify(favs))}catch{favs=before;status('The favorite could not be saved. This browser is not letting the page store anything.');setTimeout(()=>status(''),6000)}
+ drawFavs();
+}
+const drawFavs=()=>{const at=$('list').scrollTop;drawList(true);$('list').scrollTop=at;drawBar()};
+addEventListener('storage',e=>{if(e.key==='favorites'&&courses.length){readFavs();drawFavs()}});
+const STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>';
+const starButton=(k,name)=>{const b=el('button',{className:'star',innerHTML:STAR,title:isFav(k)?'Remove from favorites':'Add to favorites',onclick:()=>{const i=[...document.querySelectorAll('#list .star')].indexOf(b);setFav(k,!isFav(k));const all=document.querySelectorAll('#list .star');(document.querySelector(`#list .star[data-k="${k}"]`)||all[Math.min(i,all.length-1)])?.focus({preventScroll:true})}});
+ b.dataset.k=k;b.setAttribute('aria-label',`Favorite ${name}`);b.setAttribute('aria-pressed',isFav(k));return b};
 // The bag: 13 clubs, putter not counted, each with the distance it usually goes. An empty name is an unused slot.
 const CLUBS={Woods:['Driver','Mini driver','2 wood','3 wood','4 wood','5 wood','7 wood','9 wood','11 wood'],Hybrids:['1 hybrid','2 hybrid','3 hybrid','4 hybrid','5 hybrid','6 hybrid','7 hybrid','8 hybrid'],
  Irons:['1 iron','2 iron','3 iron','4 iron','5 iron','6 iron','7 iron','8 iron','9 iron'],Wedges:['Pitching wedge','Gap wedge','Approach wedge','Sand wedge','Lob wedge',...[44,46,48,50,52,54,56,58,60,62,64].map(d=>d+'° wedge')]};
@@ -504,16 +519,21 @@ async function drawDetail(){
  }catch(e){console.error(e)}
 }
 
-function drawList(){
+function drawList(keep){
  const q=$('q').value.trim().toLowerCase();
  const hit=courses.filter(c=>(c.name+' '+c.city).toLowerCase().includes(q));
- $('list').replaceChildren(...hit.map(c=>{
+ const favorite=c=>isFav(c.id),courseRow=c=>{
   const n=c.sets.reduce((t,s)=>t+s.holes.length,0);
   const b=el('button',{onclick:()=>go(c.id)},el('b',{textContent:c.name}),el('span',{textContent:[c.city,n?n+' holes mapped':'Course view only',plannedIn(c)&&plannedIn(c)+' planned'].filter(Boolean).join(', ')}));
-  b.setAttribute('aria-current',c===course);return el('li',{},b)}));
+  b.setAttribute('aria-current',c===course);return el('li',{},b,starButton(c.id,c.name))};
+ const holeRows=q?[]:courses.flatMap(c=>c.sets.flatMap((s,k)=>s.holes.filter(h=>isFav(`${c.id}/${k}/${h.n}`)).map(h=>{
+  const name=`${c.name}, hole ${h.n}`;
+  return el('li',{},el('button',{onclick:()=>go(c.id,k,h.n)},el('b',{textContent:name}),el('span',{textContent:[c.sets.length>1&&s.name,h.par&&`Par ${h.par}`,`${h.yds} yds`].filter(Boolean).join(', ')})),starButton(`${c.id}/${k}/${h.n}`,name))})));
+ const top=[...hit.filter(favorite).map(courseRow),...holeRows],title=t=>el('li',{className:'group',textContent:t});
+ $('list').replaceChildren(...(top.length?[title('Favorites'),...top]:[]),...(top.length&&hit.some(c=>!favorite(c))?[title('Courses')]:[]),...hit.filter(c=>!favorite(c)).map(courseRow));
  if(!q)$('list').prepend(el('li',{},el('button',{onclick:()=>go()},el('b',{textContent:'All courses'}),el('span',{textContent:'Show the county map'}))));
  if(!hit.length)$('list').append(el('li',{id:'none',textContent:'No course matches that search.'}));
- if(!q)$('list').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+ if(!q&&!keep)$('list').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
 }
 function drawPins(){
  pins.forEach(p=>p.remove());
@@ -541,9 +561,10 @@ function drawBar(){
  if(course){const k=hs.filter(savedAt).length;$('facts').append([course.city,set?.par&&`par ${set.par}`,k&&`plans saved for ${k} of ${hs.length} holes`].filter(Boolean).join(', '));
   if(course.web)$('facts').append('  ',el('a',{href:course.web,target:'_blank',rel:'noopener',textContent:'Website',style:'color:inherit'}))}
  $('whole').hidden=!hole;
+ if(course){const k=hole?planKey():course.id;$('fav').setAttribute('aria-pressed',isFav(k));$('fav').title=isFav(k)?'Remove from favorites':'Add to favorites';$('fav-name').textContent=hole?'Favorite hole':'Favorite course';$('fav').onclick=()=>setFav(k,!isFav(k))}
  $('subs').replaceChildren(...(course&&course.sets.length>1?course.sets.map((s,i)=>{const b=el('button',{textContent:s.name,onclick:()=>{sub=i;pick(null)}});b.setAttribute('aria-pressed',i===sub);return b}):[]));
  $('holes').replaceChildren(...hs.map(h=>{const b=el('button',{onclick:()=>pick(h)},el('span',{className:'num',textContent:h.n}),el('small',{textContent:h.par?`Par ${h.par}`:''}));
-  const p=savedAt(h);b.classList.toggle('planned',!!p);b.setAttribute('aria-label',`Hole ${h.n}${p?', plan saved':''}`);b.setAttribute('aria-current',h===hole);return b}));
+  const p=savedAt(h);f=isFav(`${course.id}/${sub}/${h.n}`);b.classList.toggle('planned',!!p);b.classList.toggle('fav',f);b.setAttribute('aria-label',`Hole ${h.n}${p?', plan saved':''}${f?', favorite':''}`);b.setAttribute('aria-current',h===hole);return b}));
  $('note').textContent=!course?'':hole&&!hole.pad?'No tee boxes are mapped for this hole, so the start point is a rougher guess.':hole?'':course.note||'';
 }
 function drawHoles(){
@@ -589,7 +610,7 @@ async function go(id,k=0,n){
 }
 function route(){const m=location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);go(m?.[1],m?.[2]?m[2]-1:0,m?.[3])}
 
-$('q').oninput=drawList;
+$('q').oninput=()=>drawList();
 $('layers').onclick=()=>layersPanel(!document.body.classList.contains('layers'));
 $('pick').onclick=()=>sheet(!document.body.classList.contains('sheet'));
 addEventListener('pointerdown',e=>{if(phone.matches&&!e.target.closest('#tools'))layersPanel(false);if(hole&&!e.target.closest('#dock,#bag'))sheet(false)});

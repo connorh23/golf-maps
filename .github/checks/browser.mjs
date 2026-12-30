@@ -1,4 +1,4 @@
-// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan, a phone-sized screen, and signing in and out with a stand-in for Clerk.
+// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan and a favorite, a phone-sized screen, and signing in and out with a stand-in for Clerk.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {extname,join,normalize,sep} from 'node:path';
@@ -50,7 +50,9 @@ async function visit(size,label){
   await until(`hole ${hole.n} with its shot markers`,n=>document.body.innerText.includes('Hole '+n)&&document.querySelectorAll('.maplibregl-marker').length>=2,hole.n);
   await until('the hole to finish loading',loaded);
   await page.$eval('#save',b=>b.click());
+  await page.$eval('#fav',b=>b.click());
   await page.reload({waitUntil:'load'});
+  await until('the favorite hole in the list',name=>[...document.querySelectorAll('#list b')].some(b=>b.textContent===name),`${course.name}, hole ${hole.n}`);
   await until('the saved plan to load again',()=>document.getElementById('save').textContent.includes('Saved'));
   await until('the hole to finish loading',loaded);
   await page.evaluate(()=>localStorage.clear());
