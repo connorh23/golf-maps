@@ -2,7 +2,7 @@
 import {execFileSync} from 'node:child_process';
 import {existsSync,readFileSync,readdirSync,statSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {lists} from '../../tools/build.mjs';
+import {lists,terrainProblems} from '../../tools/build.mjs';
 import {syncProblems} from './sync.mjs';
 
 process.chdir(fileURLToPath(new URL('../..',import.meta.url)));
@@ -76,6 +76,7 @@ if(!problems.length)for(const [path,text] of Object.entries(lists(courses))){
   check(existsSync(path)&&readFileSync(path,'utf8')===text,`${path} is out of date. Run node tools/build.mjs and commit what it writes`);
   check(text.length<100e3,`${path} is ${Math.round(text.length/1e3)} KB; keep it under 100 KB`);
 }
+if(!problems.length)for(const c of courses)problems.push(...terrainProblems(c));
 check(existsSync('img/county.jpg'),'img/county.jpg is missing');
 
 // GitHub refuses files over 100 MB, and a Pages site can be at most 1 GB. Fail early enough to act on it.
