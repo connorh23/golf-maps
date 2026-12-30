@@ -1,0 +1,618 @@
+// courses.json: one record per course (sidebar + holes). geo/<id>.json: outlines. img/<id>.jpg: aerial photo.
+// topo/<id>.json: 1-foot contour lines, each [feet, lon, lat, dlon, dlat, ...] in millionths of a degree, every pair after the first relative to the one before.
+{
+const $=id=>document.getElementById(id);
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const empty={type:'FeatureCollection',features:[]};
+let courses=[],county,ready=false,course=null,sub=0,hole=null,pins=[],marks=[],loads=0;
+
+const status=t=>{$('load').hidden=!t;$('load').textContent=t||''};
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+const corners=([w,s,e,n])=>[[w,n],[e,n],[e,s],[w,s]];
+
+const map=new maplibregl.Map({container:'map',attributionControl:false,maxZoom:19.5,minZoom:7,center:[-121.95,47.45],zoom:8.6,
+ style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#24392c'}}]}});
+map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution:'Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP lidar. Course data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, Overture Maps Foundation'}));
+map.addControl(new maplibregl.NavigationControl({visualizePitch:false}),'bottom-right');
+map.addControl(new maplibregl.ScaleControl({unit:'imperial'}),'bottom-left');
+map.touchPitch.disable();
+map.getContainer().append($('elev-key'),$('load'));
+
+// Camera that shows every point with the map turned to `bearing`.
+function frame(points,bearing){
+ const box=map.getContainer(),W=box.clientWidth,H=box.clientHeight;
+ const tall=W<H,pad={t:tall||!hole?66:44,b:course?$('dock').offsetHeight+(W<=1100?34:26):30,x:Math.min(54,W*.12)}; // clear of the buttons on top and the hole bar
+ const a=-bearing*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+ const p=points.map(q=>{const m=maplibregl.MercatorCoordinate.fromLngLat(q);return[m.x*c-m.y*s,m.x*s+m.y*c]});
+ const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);
+ const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ const w=W-2*pad.x,h=H-pad.t-pad.b;
+ const scale=Math.min(w/(x1-x0||1e-9),h/(y1-y0||1e-9)); // px per mercator unit
+ const zoom=Math.min(19,Math.log2(scale/512)),px=512*2**zoom;
+ const cx=(x0+x1)/2,cy=(y0+y1)/2-(pad.t-pad.b)/2/px;
+ return{center:new maplibregl.MercatorCoordinate(cx*c+cy*s,-cx*s+cy*c).toLngLat(),zoom,bearing,across:x1-x0,tall:y1-y0};
+}
+function fit(points,bearing=0){
+ map.resize();map.stop();
+ const{center,zoom,bearing:b}=frame(points,bearing);
+ map[still?'jumpTo':'flyTo']({center,zoom,bearing:b,pitch:0,duration:1400,essential:true});
+}
+// A hole runs left to right on a wide map and bottom to top on a tall one, with the tee and green level.
+// A dogleg is tilted up to 20 degrees when that makes it lie flatter, so it can be shown larger.
+function fitHole(h){
+ map.resize();
+ const box=map.getContainer(),wide=box.clientWidth>box.clientHeight,base=bearingOf(h.line)-(wide?90:0);
+ const pts=plan?.drive?[...h.fit,plan.drive]:h.fit;
+ let best=null;
+ for(let t=0;t<=20;t+=2.5)for(const b of[base+t,base-t]){const f=frame(pts,b),gain=wide?f.tall:f.across;if(!best||gain<best.gain*.93)best={gain,b}}
+ fit(pts,best.b);
+ holeView={...frame(pts,best.b),W:box.clientWidth,H:box.clientHeight};drawArt();
+}
+let holeView=null;
+const bearingOf=l=>{const a=maplibregl.MercatorCoordinate.fromLngLat(l[0]),b=maplibregl.MercatorCoordinate.fromLngLat(l[l.length-1]);return Math.atan2(b.x-a.x,a.y-b.y)*180/Math.PI};
+
+// Shot planner: start (back tee), drive and green points, all draggable. Moved points are kept per hole until reload.
+let driver=250,fairways=[],plan=null,movers=[],tags=[];
+const plans=new Map();
+// The bag: 13 clubs, putter not counted, each with the distance it usually goes. An empty name is an unused slot.
+const CLUBS={Woods:['Driver','Mini driver','2 wood','3 wood','4 wood','5 wood','7 wood','9 wood','11 wood'],Hybrids:['1 hybrid','2 hybrid','3 hybrid','4 hybrid','5 hybrid','6 hybrid','7 hybrid','8 hybrid'],
+ Irons:['1 iron','2 iron','3 iron','4 iron','5 iron','6 iron','7 iron','8 iron','9 iron'],Wedges:['Pitching wedge','Gap wedge','Approach wedge','Sand wedge','Lob wedge',...[44,46,48,50,52,54,56,58,60,62,64].map(d=>d+'° wedge')]};
+const NAMES=Object.values(CLUBS).flat(),SLOTS=13,okYds=d=>d>=10&&d<=400;
+const START=[['Driver',250],['3 wood',230],['5 wood',215],['3 hybrid',205],['4 iron',195],['5 iron',185],['6 iron',175],['7 iron',163],['8 iron',150],['9 iron',138],['Pitching wedge',125],['Gap wedge',110],['Sand wedge',95]];
+const startBag=(d=250)=>START.map(([club,y])=>({club,yds:Math.round(y*d/250)}));
+let bag=null;
+try{const b=JSON.parse(localStorage.getItem('bag'));if(Array.isArray(b)&&b.length===SLOTS&&b.every(c=>c&&(c.club===''||NAMES.includes(c.club))&&okYds(c.yds)))bag=b;
+ if(!bag){const d=+localStorage.getItem('driver');bag=startBag(d>=50&&d<=400?d:250)}}catch{}
+bag=bag||startBag();
+const inBag=()=>bag.filter(c=>c.club).sort((x,y)=>y.yds-x.yds);
+const teeClub=()=>bag.find(c=>c.club==='Driver')||inBag()[0]; // the club that sets the driver point
+const closest=d=>inBag().reduce((b,c)=>!b||Math.abs(c.yds-d)<Math.abs(b.yds-d)?c:b,null);
+function useBag(){ // after any change to the bag
+ try{localStorage.setItem('bag',JSON.stringify(bag))}catch{}
+ const t=teeClub(),d=t?t.yds:driver;
+ if(d!==driver){driver=d;for(const p of plans.values())p.stale=true;if(hole)redrive()}else if(plan)measure();
+}
+driver=teeClub()?.yds||250;
+const RAD=Math.PI/180,MY=6371008.8*1.0936133; // yards
+const kx=p=>Math.cos(p[1]*RAD);
+const yards=(a,b)=>MY*RAD*Math.hypot((b[0]-a[0])*Math.cos((a[1]+b[1])/2*RAD),b[1]-a[1]);
+const along=(a,b,d)=>{const t=d/(yards(a,b)||1);return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]};
+const inside=(p,rings)=>{let odd=false;for(const r of rings)for(let i=0,j=r.length-1;i<r.length;j=i++)if(r[i][1]>p[1]!==r[j][1]>p[1]&&p[0]<(r[j][0]-r[i][0])*(p[1]-r[i][1])/(r[j][1]-r[i][1])+r[i][0])odd=!odd;return odd};
+// Where the hole's centre line is `d` straight yards from the tee.
+function onLine(line,d){
+ for(let i=1;i<line.length;i++)if(yards(line[0],line[i])>=d){
+  let lo=0,hi=yards(line[i-1],line[i]);
+  for(let k=0;k<30;k++){const m=(lo+hi)/2;yards(line[0],along(line[i-1],line[i],m))<d?lo=m:hi=m}
+  return along(line[i-1],line[i],lo)}
+ return null;
+}
+// Driver point: on the circle of driver distance around the tee, in the middle of the fairway that the centre line crosses or passes closest to.
+function drivePoint(h,tee){
+ const c=onLine([tee,...h.line.slice(1)],driver);
+ if(!c||h.par===3||yards(tee,h.green)-driver<25)return null;
+ const a0=Math.atan2(c[1]-tee[1],(c[0]-tee[0])*kx(tee)),at=o=>{const a=a0+o,r=driver/MY/RAD;return[tee[0]+Math.cos(a)*r/kx(tee),tee[1]+Math.sin(a)*r]};
+ const step=2/driver,runs=[];let run=null; // 2-yard steps
+ const sweep=(yds,list)=>{const n=Math.ceil(yds/2);run=null;for(let i=-n;i<=n;i++){if(list.some(f=>inside(at(i*step),f))){if(!run)runs.push(run=[i,i]);run[1]=i}else run=null}};
+ // This hole's own fairways first, looking wider if needed, then any fairway close by.
+ const line=[tee,...h.line.slice(1)],spots=line.slice(1).flatMap((b,i)=>{const L=yards(line[i],b);return Array.from({length:Math.ceil(L/10)},(_,k)=>along(line[i],b,k*10))});
+ const own=fairways.filter(f=>spots.some(s=>inside(s,f))||f[0].some(v=>yards(v,h.green)<40));
+ for(const[yds,list]of[[45,own],[100,own],[45,fairways]])if(!runs.length)sweep(yds,list);
+ if(!runs.length)return c;
+ const gap=r=>r[0]<=0&&r[1]>=0?0:Math.min(Math.abs(r[0]),Math.abs(r[1]));
+ const best=runs.sort((p,q)=>gap(p)-gap(q))[0];
+ return at((best[0]+best[1])/2*step);
+}
+const planKey=()=>course.id+'/'+sub+'/'+hole.n;
+function freshPlan(h){const tee=h.line[0];return{tee,drive:drivePoint(h,tee),green:h.green,moved:false}}
+function clearPlan(){for(const m of[...movers,...tags])m.remove();movers=[];tags=[];plan=null;aimed=null;hideArcs();map.getSource('shots').setData(empty);drawRings()}
+function drawPlan(){
+ clearPlan();$('clubs').hidden=!hole;$('reset').hidden=true;if(!hole){$('shots').textContent='';return}
+ loadGround();
+ const key=planKey();plan=plans.get(key)||freshPlan(hole);
+ if(plan.stale){plan.drive=drivePoint(hole,plan.tee);plan.stale=false}
+ const names={tee:'Start',drive:'Driver point',green:'Green point'};
+ for(const k of['tee','drive','green']){
+  if(!plan[k])continue;
+  const b=el('button',{className:'spot '+k},el('i',{textContent:k==='tee'?hole.n:''}));
+  const m=new maplibregl.Marker({element:b,draggable:true}).setLngLat(plan[k]).addTo(map);
+  if(k!=='tee'){let dragged=false;b.title='Drag to move, click for dispersion rings';b.addEventListener('pointerdown',()=>dragged=false);m.on('drag',()=>dragged=true);b.onclick=()=>{if(!dragged)aim(aimed===k?null:k)}}
+  b.setAttribute('aria-label',names[k]+'. Drag it, or use the arrow keys, to move it.'+(k==='tee'?'':' Press it to select it and show its dispersion rings.'));
+  const moved=()=>{if(k!=='tee')aimed=k;const p=m.getLngLat();plan[k]=[p.lng,p.lat];plan.moved=true;plans.set(key,plan);measure();if(k!=='tee')showArcs(k==='green'&&plan.drive||plan.tee,plan[k])};
+  m.on('drag',moved);m.on('dragend',()=>hideArcs(2500));
+  b.onkeydown=e=>{const d={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(!d)return;
+   e.preventDefault();e.stopPropagation();const p=map.project(m.getLngLat());m.setLngLat(map.unproject([p.x+d[0]*4,p.y+d[1]*4]));moved();hideArcs(2500)};
+  movers.push(m);
+ }
+ measure();
+}
+// While an aim point moves: arcs from where the shot starts, for the suggested club and for one club longer and shorter.
+let arcTags=[],arcTimer=0;
+function hideArcs(ms=0){clearTimeout(arcTimer);const off=()=>{for(const t of arcTags)t.remove();arcTags=[];map.getSource('arcs').setData(empty)};ms?arcTimer=setTimeout(off,ms):off()}
+function showArcs(from,to){
+ clearTimeout(arcTimer);
+ const d=yards(from,to),all=inBag(),pickd=closest(d);if(!pickd||d<1){hideArcs();return}
+ const longer=all.filter(c=>c.yds>pickd.yds).pop(),shorter=all.find(c=>c.yds<pickd.yds),dir=Math.atan2(to[1]-from[1],(to[0]-from[0])*kx(from));
+ const point=(r,a)=>[from[0]+Math.cos(a)*r/MY/RAD/kx(from),from[1]+Math.sin(a)*r/MY/RAD];
+ const set=[[longer,'range',1,1],[shorter,'range',1,-1],[pickd,'stock',-1,0]].filter(x=>x[0]);
+ map.getSource('arcs').setData({type:'FeatureCollection',features:set.map(([c,k])=>{const s=Math.min(.75,Math.max(.16,38/c.yds));return{type:'Feature',properties:{k},geometry:{type:'LineString',coordinates:Array.from({length:33},(_,i)=>point(c.yds,dir-s+s*i/16))}}})});
+ const p=map.project(from),q=map.project(to),L=Math.hypot(q.x-p.x,q.y-p.y)||1,ux=(q.x-p.x)/L,uy=(q.y-p.y)/L;
+ while(arcTags.length<set.length)arcTags.push(new maplibregl.Marker({element:el('div',{className:'arc-tag'})}).setLngLat(from).addTo(map));
+ while(arcTags.length>set.length)arcTags.pop().remove();
+ set.forEach(([c,k,side,out],i)=>{const e=arcTags[i].getElement(),s=Math.min(.75,Math.max(.16,38/c.yds));e.textContent=`${c.club} ${c.yds}`;e.classList.toggle('stock',k==='stock');
+  const push=out*(Math.abs(ux)*(e.offsetWidth/2+5)+Math.abs(uy)*15),edge=side*-1*(Math.abs(uy)*(e.offsetWidth/2+3)+Math.abs(ux)*13); // outward along the shot, and past the end of the arc
+  arcTags[i].setLngLat(point(c.yds,dir+side*s)).setOffset([ux*push-uy*edge,uy*push+ux*edge])});
+ placeTags();
+}
+// Ground height in feet at a point, averaged over 3 m, once this course's height grid has loaded.
+let ground=null;
+function heightAt(p){
+ const s=ground?.id===course?.id&&ground.s;if(!s)return NaN;
+ const x=Math.round((p[0]-s.w)*s.kx-.5),y=Math.round((s.n-p[1])*s.ky-.5);if(x<1||y<1||x>s.W-2||y>s.H-2)return NaN;
+ let t=0;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)t+=s.z[(y+j)*s.W+x+i];return(t/9+s.base)/.3048006096;
+}
+function loadGround(){const c=course;if(ground?.id!==c.id)renderHole.load(c.id).then(s=>{if(c===course){ground={id:c.id,s};if(plan)measure()}}).catch(()=>{})} // without it, shots just show no height
+function measure(){
+ const say=l=>{const more=[closest(l.d)?.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level'].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
+ const pts=[plan.tee,plan.drive,plan.green].filter(Boolean);
+ const legs=pts.slice(1).map((p,i)=>({a:pts[i],b:p,d:Math.round(yards(pts[i],p)),up:(u=>u===u?Math.round(u)||0:null)(heightAt(p)-heightAt(pts[i]))}));
+ map.getSource('shots').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:pts}});
+ while(tags.length<legs.length)tags.push(new maplibregl.Marker({element:el('div',{className:'yds'})}).setLngLat(legs[0].a).addTo(map));
+ legs.forEach((l,i)=>{tags[i].setLngLat(l.b);tags[i].getElement().replaceChildren(`${l.d} yds`,...(l.up===null?[]:[el('i',{textContent:`${l.up>0?'+':l.up<0?'\u2212':''}${Math.abs(l.up)} ft`})]),el('small',{textContent:closest(l.d)?.club||''}))});
+ $('shots').textContent=legs.length>1?`Start to driver point ${say(legs[0])}, then ${say(legs[1])} to the green point`:`Start to green point ${say(legs[0])}`;
+ $('reset').hidden=!plan.moved;drawRings();placeTags();
+}
+// Dispersion rings around a point a shot is aimed at: 10, 20 and 30 yards, or 10, 20, 30 and 60 feet when the shot is going into a green. The point being moved, or picked with a press, shows its rings until
+// it is let go by pressing the map elsewhere. With the switch in Layers on, every aim point keeps its rings.
+const YARD_RINGS=[10,20,30].map(n=>({n,yds:n,unit:'yds'})),FOOT_RINGS=[10,20,30,60].map(n=>({n,yds:n/3,unit:'ft'}));
+const intoGreen=p=>yards(p,hole.green)<30||features.some(f=>f.properties.k==='green'&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(g=>inside(p,g)));
+const ringsAt=p=>intoGreen(p)?FOOT_RINGS:YARD_RINGS;
+let ringTags=[],keepRings=false,aimed=null;
+try{const r=JSON.parse(localStorage.getItem('rings'));keepRings=r===true||!!(r?.drive&&r?.green)}catch{}
+const ringed=()=>plan?['drive','green'].filter(k=>plan[k]&&(keepRings||aimed===k)):[];
+function aim(k){aimed=k;drawRings();placeTags()}
+function drawRings(){
+ const on=ringed();$('rings').hidden=!hole;$('rings').setAttribute('aria-pressed',keepRings);
+ for(const m of movers){const b=m.getElement(),k=['drive','green'].find(k=>b.classList.contains(k));if(k)b.setAttribute('aria-pressed',aimed===k)}
+ map.getSource('rings').setData({type:'FeatureCollection',features:on.flatMap(k=>ringsAt(plan[k]).map(({n,yds,unit})=>{const p=plan[k],r=yds/MY/RAD;
+  return{type:'Feature',properties:{n,unit},geometry:{type:'Polygon',coordinates:[Array.from({length:73},(_,i)=>{const t=i%72*Math.PI/36;return[p[0]+Math.cos(t)*r/kx(p),p[1]+Math.sin(t)*r]})]}}}))});
+ const n=on.reduce((t,k)=>t+ringsAt(plan[k]).length,0);
+ while(ringTags.length<n)ringTags.push(new maplibregl.Marker({element:el('div',{className:'ring-tag'})}).setLngLat(plan.green).addTo(map));
+ while(ringTags.length>n)ringTags.pop().remove();
+}
+// The distance on each ring, on the side facing away from the shot's own label. The outermost always has one; the others only where there is room.
+function placeRings(){
+ const pts=[plan.tee,plan.drive,plan.green].filter(Boolean).map(p=>map.project(p));
+ let t=ringTags.length;
+ for(const k of ringed().reverse()){
+  const at=plan[k],p=map.project(at),q=map.project([at[0],at[1]+10/MY/RAD]),px=Math.hypot(q.x-p.x,q.y-p.y)/10,side=SIDES[tags[k==='green'?tags.length-1:0]?.side??0];
+  const dirs=SIDES.map(([x,y])=>{const L=Math.hypot(x,y);x/=L;y/=L;
+   let cost=6*(x*side[0]+y*side[1])/Math.hypot(...side);for(const o of pts){const X=o.x-p.x,Y=o.y-p.y,l=Math.hypot(X,Y);if(l>1)cost+=Math.max(0,(x*X+y*Y)/l-.6)*30}return{x,y,cost}});
+  const d=dirs.reduce((a,b)=>b.cost<a.cost?b:a);
+  let last=Infinity;
+  for(const r of[...ringsAt(at)].reverse()){const tag=ringTags[--t],e=tag.getElement(),R=r.yds*px,outer=last===Infinity,show=outer||last-R>=18&&R>=22;if(show)last=R;
+   e.textContent=outer?`${r.n} ${r.unit}`:r.n;e.hidden=!show;
+   tag.setLngLat(map.unproject([p.x+d.x*R,p.y+d.y*R])).setOffset(outer?[d.x*26,d.y*11]:[0,0])}
+ }
+}
+// Each shot's label sits right beside the point where the shot ends: above it when there is room, otherwise on whichever side is clear of
+// the shot line, the other markers, the buttons and the edge of the map. It keeps its side until another is clearly better, so it does not jump about.
+const SIDES=[[0,-1],[1,0],[-1,0],[0,1],[1,-1],[-1,-1],[1,1],[-1,1]];
+function placeTags(){
+ if(!plan||!tags.length)return;
+ const box=map.getContainer(),W=box.clientWidth,H=box.clientHeight,o=box.getBoundingClientRect();
+ const pts=[plan.tee,plan.drive,plan.green].filter(Boolean).map(p=>map.project(p));
+ const blocks=[]; // [left, top, right, bottom, how bad it is to cover]
+ for(const e of document.querySelectorAll('#menu,#tools,#bar,#card,.maplibregl-ctrl-group')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,300])}
+ for(const e of box.querySelectorAll('.arc-tag,.hole')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,e.classList.contains('hole')?25:130])}
+ for(const p of pts)blocks.push([p.x-15,p.y-15,p.x+15,p.y+15,80]);
+ tags.forEach((t,i)=>{
+  const e=t.getElement(),w=e.offsetWidth,h=e.offsetHeight,p=pts[i+1],inView=p.x>0&&p.y>0&&p.x<W&&p.y<H;
+  const spots=SIDES.map(([sx,sy],k)=>{
+   const flat=sx&&sy;let x=p.x+sx*(w/2+(flat?9:19)),y=p.y+sy*(h/2+(flat?13:19));
+   if(inView){if(!sx)x+=Math.max(-w/2,Math.min(w/2,Math.max(w/2+6,Math.min(W-w/2-6,x))-x));if(!sy)y+=Math.max(-h/2,Math.min(h/2,Math.max(h/2+6,Math.min(H-h/2-6,y))-y))}
+   const l=x-w/2-3,r=x+w/2+3,u=y-h/2-3,d=y+h/2+3;let cost=k*2;
+   for(const[a,b,c,f,bad]of blocks)if(a<r&&c>l&&b<d&&f>u)cost+=bad;
+   cost+=4*(Math.max(0,-l)+Math.max(0,r-W)+Math.max(0,-u)+Math.max(0,d-H));
+   for(let j=1;j<pts.length;j++){const a=pts[j-1],b=pts[j],L=Math.hypot(b.x-a.x,b.y-a.y),n=Math.min(200,Math.ceil(L/6));for(let m=0;m<=n;m++){const X=a.x+(b.x-a.x)*m/n,Y=a.y+(b.y-a.y)*m/n;if(X>l&&X<r&&Y>u&&Y<d)cost+=Math.min(12,L/n)}}
+   return{k,x,y,cost,box:[l,u,r,d,400]}});
+  let best=spots.reduce((a,b)=>b.cost<a.cost?b:a);const was=spots[t.side];if(was&&was.cost<best.cost+15)best=was;
+  t.side=best.k;blocks.push(best.box);t.setOffset([best.x-p.x,best.y-p.y]);
+ });
+ placeRings();
+}
+map.on('move',placeTags);
+
+// Contour lines. The spacings below nest: every 50 ft line is also a 10 ft line, and so on down to 3 inches. A line belongs to the widest
+// spacing it fits, and how strongly it is drawn depends only on how far apart that spacing is on screen. So as you zoom in, finer
+// lines fade in between the ones already there, and those slowly gain weight. No line changes place or vanishes.
+const RANKS=[50,10,2,1,.5,.25],FIRST_LINE='edge-topo-0.25';
+const topo={on:true,density:'medium',strength:25,color:'#ffffff'};
+const APART={low:27,medium:17,high:11}; // pixels between lines, on typical ground for the hole, when a spacing has fully faded in
+const START_AT=.5; // the share of that distance at which it starts to show
+const COLORS={'#ffffff':'White','#ffb547':'Amber','#fff04a':'Yellow','#ff5a4a':'Red','#ff7be0':'Pink','#5fd8ff':'Blue','#15231c':'Black'};
+// Saves from before white became the default have no v: their color and strength are not used. Older ones hold a spacing in feet instead of a density.
+try{const t=JSON.parse(localStorage.getItem('contours'));if(t){topo.on=t.on!==false;topo.density=APART[t.density]?t.density:t.every===1?'high':t.every>=5?'low':'medium';if(t.v===2){if(t.strength>=0&&t.strength<=100)topo.strength=t.strength;if(COLORS[t.color])topo.color=t.color}}}catch{}
+function decodeTopo(rows){
+ return{type:'FeatureCollection',features:rows.map(r=>{let x=r[1],y=r[2];const c=[[x/1e6,y/1e6]];
+  for(let i=3;i<r.length;i+=2){x+=r[i];y+=r[i+1];c.push([x/1e6,y/1e6])}
+  return{type:'Feature',properties:{ft:r[0]},geometry:{type:'LineString',coordinates:c}}})};
+}
+const SLOPE=.06; // typical ground, in feet of rise per foot, until the hole's own has been measured
+let coarse=empty,dense=null,denseJob=0,slope=SLOPE,slopeKey='',zoomTimer=0;
+const gapName=f=>f<1?`${f*12} in`:`${f} ft`;
+const perPx=()=>2*Math.PI*MY*Math.cos(map.getCenter().lat*RAD)*3/(512*2**map.getZoom()); // feet of ground per screen pixel
+const apart=s=>s/slope/perPx()/APART[topo.density]; // how far apart lines of spacing s are now, 1 being fully faded in
+// A value that follows the zoom: `curve` lists [apart, value] pairs.
+const byZoom=(s,curve)=>{const c=2*Math.PI*MY*Math.cos((course?(course.bbox[1]+course.bbox[3])/2:47.5)*RAD)*3/512;return['interpolate',['linear'],['zoom'],...curve.flatMap(([d,v])=>[Math.log2(d*APART[topo.density]*slope*c/s),v])]};
+function drawTopo(){
+ $('topo').setAttribute('aria-pressed',topo.on);$('topo-set').hidden=!topo.on||!course;$('topo').hidden=$('lines').hidden=!course;
+ $('density').value=topo.density;$('strength').value=topo.strength;
+ for(const b of $('colors').children)b.setAttribute('aria-pressed',b.dataset.c===topo.color);
+ const o=topo.strength/100,black=topo.color==='#15231c',on=topo.on?'visible':'none',top=Math.min(1,o*1.9),tinted=!!hole&&elev.on; // light lines need a dark edge on the white end of the elevation colors
+ for(const s of RANKS){
+  const l=`topo-${s}`,floor=s===50?.8:s===10?.35:0; // the widest lines never fade out completely
+  map.setLayoutProperty(l,'visibility',on);map.setPaintProperty(l,'line-color',topo.color);
+  map.setPaintProperty(l,'line-opacity',byZoom(s,[[START_AT,o*floor],[1,o*Math.max(floor,.9)],[2,o*1.1>1?1:o*1.1],[5,top]]));
+  map.setPaintProperty(l,'line-width',byZoom(s,[[START_AT,.7],[1,.9],[2,1.15],[5,1.9],[12,2.3]]));
+  map.setLayoutProperty('edge-'+l,'visibility',on);map.setPaintProperty('edge-'+l,'line-color',black?'#ffffff':'#10261d');
+  map.setPaintProperty('edge-'+l,'line-opacity',byZoom(s,tinted?[[START_AT,o*floor*.8],[1,o*.8],[5,top*.7]]:[[2,0],[5,top*(black?.2:.3)]]));
+  if(s<1)continue;
+  map.setLayoutProperty('label-'+l,'visibility',on);map.setLayoutProperty('label-'+l,'icon-image',['concat',`ft-${topo.color.slice(1)}-`,['to-string',['get','ft']]]);
+  const labels=byZoom(s,[[2.3,0],[3.3,Math.min(1,o+.35)]]);map.setPaintProperty('label-'+l,'icon-opacity',s>=10?Math.min(1,o+.35):labels);
+  map.setLayerZoomRange('label-'+l,s>=10?0:Math.min(24,Math.max(0,labels[3])),24);
+ }
+ drawGap();
+}
+function drawGap(){
+ if(!topo.on||!course){$('gap').textContent='';return}
+ const has=dense?dense.step:1,seen=RANKS.filter(s=>s>=has&&apart(s)>=.7);$('gap').textContent='every '+gapName(Math.min(10,...seen));
+}
+function useCoarse(){denseJob++;if(dense){dense=null;map.getSource('topo').setData(coarse)}drawGap()}
+// On a hole, work the lines out from the height grid for the ground in view and a margin around it, one zoom step finer than is showing yet.
+async function drawDense(){
+ const ftpx=perPx(),mpp=ftpx*.3048006096;
+ if(!topo.on||!course||ftpx>3.5){useCoarse();return}
+ const box=map.getContainer(),at=map.getCenter(),br=map.getBearing(),w=box.clientWidth*mpp,h=box.clientHeight*mpp,key=[course.id,hole&&hole.n,sub].join();
+ const need=(ahead)=>RANKS.filter(s=>s>=1||apart(s)*ahead>=START_AT).pop();
+ if(dense?.key===key&&dense.step<=need(1)&&dense.mpp/mpp<1.9&&dense.mpp/mpp>.5){ // still inside what was drawn?
+  const b=dense.bearing*RAD,t=(br-dense.bearing)*RAD,c=Math.abs(Math.cos(t)),s=Math.abs(Math.sin(t)),dx=(at.lng-dense.at.lng)*Math.cos(at.lat*RAD)*111320,dy=(dense.at.lat-at.lat)*111195;
+  if(Math.abs(dx*Math.cos(b)+dy*Math.sin(b))+(w*c+h*s)/2<=dense.w/2+1&&Math.abs(-dx*Math.sin(b)+dy*Math.cos(b))+(w*s+h*c)/2<=dense.h/2+1){drawGap();return}}
+ const me=++denseJob,c=course;
+ try{
+  const s=await renderHole.load(c.id);if(me!==denseJob)return;
+  nearHoles(c,s);
+  if(slopeKey!==key){const k=await steepOf(c,s);if(me!==denseJob)return;slopeKey=key;if(k!==slope){slope=k;drawTopo()}}
+  const v={lon:at.lng,lat:at.lat,bearing:br,w:w*1.5,h:h*1.5,cell:Math.max(.35,mpp*2.5),near:true},step=need(1.6),lines=await contourWork(c.id,s,{view:v,step});
+  if(me!==denseJob)return;
+  dense={key,step,at,bearing:br,w:v.w,h:v.h,mpp};map.getSource('topo').setData(lines);drawGap();
+ }catch(e){console.error(e);if(me===denseJob)useCoarse()}
+}
+// The middle steepness of the ground in play: a 70 m wide strip from tee to green, or the whole course when no hole is picked.
+// Flat holes get finer lines than hilly ones.
+async function steepOf(c,s){
+ const[p,q]=hole?[hole.line[0],hole.green]:[[c.bbox[0],c.bbox[1]],[c.bbox[2],c.bbox[3]]],dx=(q[0]-p[0])*s.kx,dy=(q[1]-p[1])*s.ky,L=Math.hypot(dx,dy);
+ const box=hole?{bearing:Math.atan2(dx,dy)/RAD-90,w:L,h:70,cell:2}:{bearing:0,w:Math.abs(dx),h:Math.abs(dy),cell:Math.max(2,L/300)};
+ const r=await contourWork(c.id,s,{view:{lon:(p[0]+q[0])/2,lat:(p[1]+q[1])/2,...box,near:true}})/(box.cell/.3048006096);
+ return r?Math.min(.07,Math.max(.03,r)):SLOPE;
+}
+// A mask of the ground within 75 m of a hole on this course, in the scene's metres. Courses without mapped holes get lines everywhere.
+function nearHoles(c,s){
+ if(s.near!==undefined)return s.near;
+ const hs=c.sets.flatMap(x=>x.holes);if(!hs.length)return s.near=null;
+ const k=.25,m=Object.assign(document.createElement('canvas'),{width:Math.ceil(s.W*k),height:Math.ceil(s.H*k)}),g=m.getContext('2d');g.scale(k,k);g.lineWidth=150;g.lineJoin='round';
+ for(const h of hs){g.beginPath();h.fit.forEach((p,i)=>g[i?'lineTo':'moveTo']((p[0]-s.w)*s.kx,(s.n-p[1])*s.ky));g.closePath();g.fill();g.stroke()}
+ const d=g.getImageData(0,0,m.width,m.height).data;
+ return s.near={k,w:m.width,h:m.height,d:Uint8Array.from({length:m.width*m.height},(_,i)=>d[i*4+3]>127?1:0)};
+}
+map.on('moveend',()=>{if(map.getSource('topo')){drawDense();drawDetail()}});
+map.on('zoom',e=>{if(!zoomTimer&&map.getSource('topo'))zoomTimer=setTimeout(()=>{zoomTimer=0;e.originalEvent?drawDense():drawGap()},150)}); // keep finer lines coming during a pinch or scroll
+const setTopo=t=>{Object.assign(topo,t);try{localStorage.setItem('contours',JSON.stringify({...topo,v:2}))}catch{}drawTopo();drawDense()};
+// Elevation labels are drawn as small pictures, since the page cannot load map fonts.
+map.on('styleimagemissing',e=>{
+ const m=/^ft-([0-9a-f]{6})-(-?\d+)$/.exec(e.id);if(!m||map.hasImage(e.id))return;
+ const c=document.createElement('canvas'),g=c.getContext('2d'),f='600 24px Barlow, system-ui, sans-serif',t=m[2]+' ft';
+ g.font=f;c.width=Math.ceil(g.measureText(t).width)+12;c.height=32;
+ g.font=f;g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=6;g.strokeStyle=m[1]==='15231c'?'#ffffff':'#10261d';g.fillStyle='#'+m[1];
+ g.strokeText(t,c.width/2,17);g.fillText(t,c.width/2,17);
+ map.addImage(e.id,g.getImageData(0,0,c.width,c.height),{pixelRatio:2});
+});
+
+// Illustrated rendering of the selected hole, laid over the photo. render.js draws it for the view that shows the whole hole.
+let art=false,features=[],artJob=0,artView=null;
+let relief=1,artMpp=0,detail=null,detailJob=0,reliefTimer=0;
+try{art=localStorage.getItem('rendering')==='1';const r=localStorage.getItem('relief');if(r!==null&&+r>=0&&+r<=3)relief=+r}catch{}
+$('relief').value=relief;
+const dropLayer=id=>{if(map.getLayer(id)){map.removeLayer(id);map.removeSource(id)}};
+function clearDetail(){detailJob++;detail=null;dropLayer('art-detail')}
+function clearArt(){artJob++;artView=null;clearDetail();dropLayer('art')}
+// Outlines are switched separately for the photo, the rendering (which shows the same shapes itself, so they start off) and the elevation colors.
+const outlined={photo:true,art:false,elev:true},surface=()=>!hole?'photo':elev.on?'elev':art?'art':'photo';
+const SHAPES={fairway:['#cdea7a',1.6,.07],tee:['#d3bcff',1.5,.2],bunker:['#ffd58a',1.4,.2],green:['#4df0a4',2.2,.16]}; // line color, line width, fill strength
+function drawOutlines(){
+ const on=outlined[surface()];$('lines').setAttribute('aria-pressed',on);
+ for(const l of[...Object.keys(SHAPES).flatMap(k=>[k+'-fill',k+'-edge',k]),'path'])map.setLayoutProperty(l,'visibility',on&&!(l.endsWith('-fill')&&surface()==='elev')?'visible':'none'); // no fills over the elevation colors: they would tint them
+}
+// The mapped outlines are traced with few points, so round them: walk the edge in even steps, average neighbours, then push back out what the averaging shrank.
+function smoothRing(ring,reach){ // reach: metres
+ const k=[kx(ring[0])*111195,111195],p=ring.map(q=>[(q[0]-ring[0][0])*k[0],(q[1]-ring[0][1])*k[1]]),at=[0];
+ for(let i=1;i<p.length;i++)at.push(at[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));
+ const L=at.at(-1);reach=Math.min(reach,L/30);const n=Math.min(2500,Math.max(16,Math.round(L/Math.max(.4,reach/3))));if(!(L>1))return ring;
+ let r=[];for(let i=0,j=0;i<n;i++){const d=L*i/n;while(at[j+1]<d)j++;const t=(d-at[j])/(at[j+1]-at[j]||1);r.push([p[j][0]+(p[j+1][0]-p[j][0])*t,p[j][1]+(p[j+1][1]-p[j][1])*t])}
+ const pass=f=>{r=r.map((q,i)=>{const u=r[(i+n-1)%n],v=r[(i+1)%n];return[q[0]+f*((u[0]+v[0])/2-q[0]),q[1]+f*((u[1]+v[1])/2-q[1])]})};
+ for(let i=Math.round(4*(reach/(L/n))**2);i>=0;i--){pass(.6);pass(-.615)}
+ r.push(r[0]);return r.map(q=>[+(ring[0][0]+q[0]/k[0]).toFixed(7),+(ring[0][1]+q[1]/k[1]).toFixed(7)]);
+}
+const REACH={fairway:6,green:2.5,bunker:1.2,tee:1};
+const smoothShape=f=>{const m=REACH[f.properties.k],g=f.geometry;if(!m)return f;const poly=c=>c.map(r=>smoothRing(r,m));
+ return{...f,geometry:{type:g.type,coordinates:g.type==='Polygon'?poly(g.coordinates):g.coordinates.map(poly)}}};
+
+// Elevation colors: dark blue at the lowest ground on this hole's own tees, fairway and green, white at the highest. Nearby hills and hollows
+// beyond that range stay solid blue or white. Zoomed in, the range follows the part of the hole in view.
+const elev={on:false,opacity:65};let elevJob=0,elevKey='',tint=null,tintTimer=0;
+try{const e=JSON.parse(localStorage.getItem('elevation'));if(e){elev.on=e.on===true;if(e.opacity>=0&&e.opacity<=100)elev.opacity=e.opacity}}catch{}
+const BLUES=['#071d49','#0b3a7e','#1c5fa8','#4389c4','#7db3da','#b5d4ea','#e0edf6','#ffffff'].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)));
+$('blues').style.background=`linear-gradient(90deg,${BLUES.map(c=>`rgb(${c})`)})`;
+function clearElev(){elevJob++;elevKey='';clearTimeout(tintTimer);tintTimer=0;tint=null;dropLayer('elev');$('elev-key').hidden=true}
+async function drawElev(){
+ $('elev').hidden=!hole;$('elev').setAttribute('aria-pressed',elev.on);$('elev-set').hidden=!hole||!elev.on;$('elev-opacity').value=elev.opacity;
+ if(!hole||!elev.on){clearElev();return}
+ if(!features.length)return; // runs again once the outlines are in
+ const key=[course.id,sub,hole.n].join();
+ if(key===elevKey){if(map.getLayer('elev'))map.setPaintProperty('elev','raster-opacity',elev.opacity/100);return}
+ clearElev();elevKey=key;const me=elevJob,h=hole;
+ try{
+  const s=await renderHole.load(course.id);if(me!==elevJob)return;
+  ground={id:course.id,s};
+  const X=h.fit.map(p=>(p[0]-s.w)*s.kx),Y=h.fit.map(p=>(s.n-p[1])*s.ky),pad=350;
+  const x0=Math.max(0,Math.floor(Math.min(...X)-pad)),y0=Math.max(0,Math.floor(Math.min(...Y)-pad)),W=Math.min(s.W,Math.ceil(Math.max(...X)+pad))-x0,H=Math.min(s.H,Math.ceil(Math.max(...Y)+pad))-y0;
+  const c=el('canvas',{width:W,height:H}),g=c.getContext('2d'),z=new Float32Array(W*H);
+  for(let y=0,o=0;y<H;y++){const u=Math.max(0,y+y0-1)*s.W,v=(y+y0)*s.W,w=Math.min(s.H-1,y+y0+1)*s.W;for(let x=0;x<W;x++,o++){const m=x+x0,l=m?m-1:m,r=m<s.W-1?m+1:m; // lightly smoothed, in feet
+   z[o]=((s.z[u+l]+s.z[u+r]+s.z[w+l]+s.z[w+r]+2*(s.z[u+m]+s.z[w+m]+s.z[v+l]+s.z[v+r])+4*s.z[v+m])/16+s.base)/.3048006096}}
+  tint={g,z,W,H,d:g.createImageData(W,H),pts:holeGround(h)};
+  [tint.lo,tint.hi]=elevRange();paintElev();
+  const ll=(x,y)=>[s.w+x/s.kx,s.n-y/s.ky];
+  map.addSource('elev',{type:'canvas',canvas:c,coordinates:[ll(x0,y0),ll(x0+W,y0),ll(x0+W,y0+H),ll(x0,y0+H)],animate:false});
+  map.addLayer({id:'elev',type:'raster',source:'elev',paint:{'raster-fade-duration':0,'raster-opacity':elev.opacity/100}},FIRST_LINE);
+  $('elev-key').hidden=false;
+ }catch(e){console.error(e);if(me===elevJob){elevKey='';status('The elevation colors did not load. Turn them off and on to try again.')}}
+}
+// Heights every 4 m on this hole's tees, fairway and green: turf within 50 m of its line and nearer to it than to any other hole's.
+function holeGround(h){
+ const k=[kx(h.line[0])*111195,111195],o=h.line[0],M=p=>[(p[0]-o[0])*k[0],(p[1]-o[1])*k[1]],own=h.line.map(M),out=[];
+ const far=(p,l)=>{let b=1/0;for(let i=1;i<l.length;i++){const[A,B]=[l[i-1],l[i]],x=B[0]-A[0],y=B[1]-A[1],t=Math.min(1,Math.max(0,((p[0]-A[0])*x+(p[1]-A[1])*y)/(x*x+y*y||1)));b=Math.min(b,Math.hypot(A[0]+t*x-p[0],A[1]+t*y-p[1]))}return b};
+ const others=course.sets.flatMap(s=>s.holes).filter(x=>x!==h).map(x=>x.line.map(M)).filter(l=>l.some(p=>far(p,own)<400)||far(own[0],l)<100);
+ const turf=features.filter(f=>/fairway|green|tee/.test(f.properties.k)).flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
+ const add=p=>{const q=[o[0]+p[0]/k[0],o[1]+p[1]/k[1]],z=heightAt(q);if(z===z)out.push({q,z})};
+ for(const t of turf){const r=t[0].map(M),xs=r.map(p=>p[0]),ys=r.map(p=>p[1]),x1=Math.max(...xs),y1=Math.max(...ys);
+  if(!r.some(p=>far(p,own)<50)&&!own.some(p=>inside([o[0]+p[0]/k[0],o[1]+p[1]/k[1]],t)))continue;
+  for(let y=Math.min(...ys)+1;y<y1;y+=4)for(let x=Math.min(...xs)+1;x<x1;x+=4){const p=[x,y],d=far(p,own);if(d<50&&inside([o[0]+x/k[0],o[1]+y/k[1]],t)&&!others.some(l=>far(p,l)<d))add(p)}}
+ for(const e of[own[0],own.at(-1)])for(let y=-6;y<=6;y+=4)for(let x=-6;x<=6;x+=4)add([e[0]+x,e[1]+y]); // the two ends always count
+ return out;
+}
+// Lowest and highest ground to color between, for the current view, in feet.
+function elevRange(){
+ const box=map.getContainer(),w=box.clientWidth,h=box.clientHeight,all=tint.pts,see=all.filter(p=>{const s=map.project(p.q);return s.x>=0&&s.y>=0&&s.x<=w&&s.y<=h});
+ const ends=(a,q)=>{a=Float32Array.from(a).sort();return[a[Math.floor(a.length*q)],a[Math.min(a.length-1,Math.floor(a.length*(1-q)))]]};
+ let r=ends((see.length>5?see:all).map(p=>p.z),.004);
+ // looking mostly at ground beside the hole: move over to everything in view
+ const mpp=perPx()*.3048006096,cover=see.length*16/(w*h*mpp*mpp),part=see.length/all.length,f=v=>Math.min(1,Math.max(0,v)),t=see.length>5?f((.1-cover)/.07)*f((.6-part)/.3):1;
+ if(t){const v=[];for(let j=1;j<16;j++)for(let i=1;i<24;i++){const p=map.unproject([w*i/24,h*j/16]),z=heightAt([p.lng,p.lat]);if(z===z)v.push(z)}if(v.length>20){const e=ends(v,.02);r=r.map((x,i)=>x+(e[i]-x)*t)}}
+ const spare=(1.5-(r[1]-r[0]))/2;return spare>0?[r[0]-spare,r[1]+spare]:r; // under 1.5 ft the survey's own noise would show
+}
+const LUT=new Uint32Array(1024);
+{const b=new Uint8ClampedArray(LUT.buffer);for(let i=0;i<1024;i++){const t=i/1023*(BLUES.length-1),k=Math.min(BLUES.length-2,t|0);for(let q=0;q<3;q++)b[i*4+q]=BLUES[k][q]+(BLUES[k+1][q]-BLUES[k][q])*(t-k);b[i*4+3]=255}}
+function paintElev(){
+ const{g,z,W,H,d,lo,hi}=tint,out=new Uint32Array(d.data.buffer),k=1023/(hi-lo);
+ for(let i=0;i<z.length;i++){const v=(z[i]-lo)*k;out[i]=LUT[v<0?0:v>1023?1023:v|0]}
+ const fade=(x,y)=>{d.data[(y*W+x)*4+3]=255*Math.min(1,Math.min(x,y,W-1-x,H-1-y)/25)}; // soft outer edge
+ for(let y=0;y<H;y++)if(y<25||y>=H-25)for(let x=0;x<W;x++)fade(x,y);else for(let x=0;x<25;x++){fade(x,y);fade(W-1-x,y)}
+ g.putImageData(d,0,0);
+ const src=map.getSource('elev');if(src){src.play();map.once('render',()=>{if(map.getSource('elev')===src)src.pause()});map.triggerRepaint()}
+ const n=v=>(hi-lo<10?v.toFixed(1):Math.round(v))+' ft';$('low').textContent=n(lo);$('high').textContent=n(hi);
+}
+// Glide the colors to the range for the current view.
+function followView(){
+ if(tintTimer||!tint)return;
+ const step=()=>{tintTimer=0;if(!tint)return;const[a,b]=elevRange(),near=.01*(b-a);if(Math.abs(a-tint.lo)<near&&Math.abs(b-tint.hi)<near)return;
+  const done=Math.abs(a-tint.lo)<4*near&&Math.abs(b-tint.hi)<4*near;tint.lo=done?a:tint.lo+(a-tint.lo)*.45;tint.hi=done?b:tint.hi+(b-tint.hi)*.45;paintElev();tintTimer=setTimeout(step,45)};
+ tintTimer=setTimeout(step,30);
+}
+map.on('move',followView);map.on('moveend',followView);
+const setElev=e=>{Object.assign(elev,e);try{localStorage.setItem('elevation',JSON.stringify(elev))}catch{}drawElev();drawOutlines();drawTopo()};
+async function drawArt(){
+ $('view').hidden=!hole;$('art').setAttribute('aria-pressed',art);$('photo').setAttribute('aria-pressed',!art);$('relief-set').hidden=!hole||!art;drawElev();drawOutlines();
+ if(!hole||!art){clearArt();return}
+ if(!features.length||!holeView)return; // drawn once the outlines arrive
+ const v=holeView,key=[course.id,sub,hole.n,v.bearing,v.zoom,v.W,v.H,relief].join();if(key===artView)return;
+ artView=key;const me=++artJob,h=hole;status('Drawing the hole');
+ try{
+  const mpp=2*Math.PI*6378137*Math.cos(v.center.lat*RAD)/(512*2**v.zoom),w=v.W*mpp*1.3,H=v.H*mpp*1.3; // some spare on each side, for panning
+  const px=Math.min(Math.min(2,devicePixelRatio||1)*1.15/mpp,2700/Math.max(w,H));
+  await new Promise(r=>setTimeout(r,30));
+  const r=await renderHole(course.id,{lon:v.center.lng,lat:v.center.lat,bearing:v.bearing,w,h:H,px,img:course.img,relief},features,h);
+  if(me!==artJob)return;
+  clearDetail();dropLayer('art');artMpp=mpp;
+  map.addSource('art',{type:'canvas',canvas:r.canvas,coordinates:r.corners,animate:false});
+  map.addLayer({id:'art',type:'raster',source:'art',paint:{'raster-fade-duration':0}},'under-elev');
+  status('');drawDetail();if(r.est>2&&!$('note').textContent)$('note').textContent='Some or all trees in this rendering are estimated from the satellite photo, because no tree height survey covers them.';
+ }catch(e){console.error(e);if(me===artJob){artView=null;status('The rendering did not load. Turn it off and on to try again.')}}
+}
+
+// Zoomed well in, draw the part in view again at full sharpness on top.
+async function drawDetail(){
+ const mpp=perPx()*.3048006096;
+ if(!art||!hole||!map.getLayer('art')||mpp>artMpp*.62){if(detail)clearDetail();return}
+ const box=map.getContainer(),at=map.getCenter(),br=map.getBearing(),w=box.clientWidth*mpp,h=box.clientHeight*mpp;
+ if(detail&&detail.relief===relief&&Math.abs(detail.br-br)<1&&mpp/detail.mpp>.6&&mpp/detail.mpp<1.6){
+  const b=br*RAD,dx=(at.lng-detail.at.lng)*Math.cos(at.lat*RAD)*111320,dy=(detail.at.lat-at.lat)*111195;
+  if(Math.abs(dx*Math.cos(b)+dy*Math.sin(b))+w/2<=detail.w*.45&&Math.abs(-dx*Math.sin(b)+dy*Math.cos(b))+h/2<=detail.h*.45)return}
+ const me=++detailJob,W=w*1.4,H=h*1.4,px=Math.min(Math.min(2,devicePixelRatio||1)*1.1/mpp,2600/Math.max(W,H));
+ try{
+  await new Promise(r=>setTimeout(r,60));if(me!==detailJob)return;
+  const r=await renderHole(course.id,{lon:at.lng,lat:at.lat,bearing:br,w:W,h:H,px,img:course.img,relief},features,hole);
+  if(me!==detailJob||!map.getLayer('art'))return;
+  dropLayer('art-detail');detail={at,br,mpp,w:W,h:H,relief};
+  map.addSource('art-detail',{type:'canvas',canvas:r.canvas,coordinates:r.corners,animate:false});
+  map.addLayer({id:'art-detail',type:'raster',source:'art-detail',paint:{'raster-fade-duration':0}},'under-elev');
+ }catch(e){console.error(e)}
+}
+
+function drawList(){
+ const q=$('q').value.trim().toLowerCase();
+ const hit=courses.filter(c=>(c.name+' '+c.city).toLowerCase().includes(q));
+ $('list').replaceChildren(...hit.map(c=>{
+  const n=c.sets.reduce((t,s)=>t+s.holes.length,0);
+  const b=el('button',{onclick:()=>go(c.id)},el('b',{textContent:c.name}),el('span',{textContent:[c.city,n?n+' holes mapped':'Course view only'].filter(Boolean).join(', ')}));
+  b.setAttribute('aria-current',c===course);return el('li',{},b)}));
+ if(!q)$('list').prepend(el('li',{},el('button',{onclick:()=>go()},el('b',{textContent:'All courses'}),el('span',{textContent:'Show the county map'}))));
+ if(!hit.length)$('list').append(el('li',{id:'none',textContent:'No course matches that search.'}));
+ if(!q)$('list').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+}
+function drawPins(){
+ pins.forEach(p=>p.remove());
+ pins=course?[]:courses.map(c=>{const b=el('button',{className:'pin',onclick:()=>go(c.id)},el('i'),el('span',{className:'tip',textContent:c.name}));b.setAttribute('aria-label',c.name);
+  return new maplibregl.Marker({element:b}).setLngLat([(c.bbox[0]+c.bbox[2])/2,(c.bbox[1]+c.bbox[3])/2]).addTo(map)});
+}
+// The hole bar floats over the map at every size. Its card (hole numbers, course facts) opens from the middle button, and is open while a course has no hole picked.
+const phone=matchMedia('(max-width:760px)');
+const sheet=on=>{document.body.classList.toggle('sheet',on);$('pick').setAttribute('aria-expanded',on)};
+const layersPanel=on=>{document.body.classList.toggle('layers',on);$('layers').setAttribute('aria-expanded',on)};
+// Course list: a column that folds away on a computer, a drawer on a phone. It folds by itself when a hole is picked, until the person opens or closes it themselves.
+let sideChoice=null;try{sideChoice=localStorage.getItem('side')}catch{}
+function fold(on,chosen){
+ document.body.classList.toggle('folded',on);$('menu').setAttribute('aria-expanded',!on);
+ if(chosen){sideChoice=on?'closed':'open';try{localStorage.setItem('side',sideChoice)}catch{}}
+}
+fold(sideChoice==='closed');
+const drawer=on=>{document.body.classList.toggle('open',on);if(phone.matches)$('menu').setAttribute('aria-expanded',on)};
+function drawBar(){
+ const set=course?.sets[sub],hs=set?.holes||[];
+ $('menu-name').textContent=course?.name||'Courses';$('dock').hidden=!course;document.body.classList.toggle('docked',!!course);
+ $('pick').replaceChildren(el('b',{textContent:hole?`Hole ${hole.n}`:hs.length?'Pick a hole':'Course view'}),el('span',{textContent:hole?[hole.par&&`Par ${hole.par}`,`${hole.yds} yds`,hole.hcp&&`Hcp ${hole.hcp}`].filter(Boolean).join(', '):hs.length?`${hs.length} holes`:'Holes not mapped'}));
+ $('prev').hidden=$('next').hidden=!hs.length;
+ $('name').textContent=course?.name||'';$('facts').replaceChildren();
+ if(course){$('facts').append([course.city,set?.par&&`par ${set.par}`].filter(Boolean).join(', '));
+  if(course.web)$('facts').append('  ',el('a',{href:course.web,target:'_blank',rel:'noopener',textContent:'Website',style:'color:inherit'}))}
+ $('whole').hidden=!hole;
+ $('subs').replaceChildren(...(course&&course.sets.length>1?course.sets.map((s,i)=>{const b=el('button',{textContent:s.name,onclick:()=>{sub=i;pick(null)}});b.setAttribute('aria-pressed',i===sub);return b}):[]));
+ $('holes').replaceChildren(...hs.map(h=>{const b=el('button',{onclick:()=>pick(h)},el('span',{className:'num',textContent:h.n}),el('small',{textContent:h.par?`Par ${h.par}`:''}));
+  b.setAttribute('aria-label',`Hole ${h.n}`);b.setAttribute('aria-current',h===hole);return b}));
+ $('note').textContent=!course?'':hole&&!hole.pad?'No tee boxes are mapped for this hole, so the start point is a rougher guess.':hole?'':course.note||'';
+}
+function drawHoles(){
+ marks.forEach(m=>m.remove());
+ const hs=course?.sets[sub]?.holes||[];
+ marks=hs.filter(h=>h!==hole).map(h=>{const b=el('button',{className:'hole'+(hole?' off':''),textContent:h.n,onclick:()=>pick(h)});b.setAttribute('aria-label',`Hole ${h.n}`);
+  return new maplibregl.Marker({element:b}).setLngLat(h.line[0]).addTo(map)});
+ const src=map.getSource('path');
+ src.setData({type:'FeatureCollection',features:hs.filter(h=>h!==hole).map(h=>({type:'Feature',properties:{any:!!hole},geometry:{type:'LineString',coordinates:h.line}}))});
+}
+function pick(h,quiet){
+ hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
+ holeView=null;slope=SLOPE;slopeKey='';clearArt();drawBar();drawHoles();drawPlan();drawTopo();
+ if(h)fitHole(h);
+ else{drawArt();const s=course.sets[sub];fit(course.sets.length>1?s.holes.flatMap(x=>x.fit):corners(course.bbox))}
+ if(!quiet)setHash();
+}
+function setHash(){
+ const s=course?.sets[sub];
+ const t=course?course.id+(sub?`-course-${sub+1}`:'')+(hole?`-hole-${hole.n}`:''):'all';
+ if(location.hash.slice(1)!==t)history.replaceState(null,'','#'+t);
+}
+async function go(id,k=0,n){
+ drawer(false);
+ const c=courses.find(c=>c.id===id)||null,changed=!ready||c!==course;ready=true;
+ course=c;sub=c&&c.sets[k]?k:0;hole=null;
+ if(changed){fairways=[];features=[];drawList();drawPins();map.getSource('geo').setData(empty);coarse=empty;dense=null;slope=SLOPE;slopeKey='';denseJob++;map.getSource('topo').setData(empty);
+  for(const p of['photo','wide'])if(map.getLayer(p)){map.removeLayer(p);map.removeSource(p)}}
+ if(!c){sheet(false);if(!sideChoice)fold(false);drawBar();drawHoles();drawPlan();drawTopo();clearArt();drawArt();fit(corners(county));setHash();return}
+ pick(c.sets[sub]?.holes.find(h=>String(h.n)===String(n))||null);
+ if(!changed)return;
+ const me=++loads;status('Loading satellite photo');
+ for(const[p,file,box]of[['wide',c.id+'-wide',c.wide],['photo',c.id,c.img]]){
+  map.addSource(p,{type:'image',url:new URL(`img/${file}.jpg`,location.href).href,coordinates:corners(box)});
+  map.addLayer({id:p,type:'raster',source:p,paint:{'raster-fade-duration':200}},'under-elev')}
+ fetch(`topo/${c.id}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(t=>{if(me===loads){coarse=decodeTopo(t);if(!dense)map.getSource('topo').setData(coarse)}}).catch(()=>{if(me===loads)status('The contour lines for this course did not load. Reload the page to try again.')});
+ try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});
+  fairways=g.features.filter(f=>f.properties.k==='fairway').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
+  if(hole&&!plan?.moved){const was=String(plan?.drive);drawPlan();if(String(plan.drive)!==was)fitHole(hole)}
+  drawArt()}}catch{if(me===loads)status('The outlines for this course did not load. Reload the page to try again.')}
+}
+function route(){const m=location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);go(m?.[1],m?.[2]?m[2]-1:0,m?.[3])}
+
+$('q').oninput=drawList;
+$('layers').onclick=()=>layersPanel(!document.body.classList.contains('layers'));
+$('pick').onclick=()=>sheet(!document.body.classList.contains('sheet'));
+addEventListener('pointerdown',e=>{if(phone.matches&&!e.target.closest('#tools'))layersPanel(false);if(hole&&!e.target.closest('#dock,#bag'))sheet(false)});
+$('menu').onclick=()=>{phone.matches?drawer(true):fold(false,true);if(!phone.matches)$('q').focus()};
+$('fold').onclick=()=>{phone.matches?drawer(false):fold(true,true);$('menu').focus()};
+$('shade').onclick=()=>drawer(false);
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(aimed)aim(null);drawer(false);layersPanel(false);if(hole)sheet(false)}});
+function drawBag(){
+ $('bag-list').replaceChildren(...bag.map((c,i)=>{
+  const sel=el('select',{id:`club-${i}`,onchange:()=>{c.club=sel.value;row.classList.toggle('unused',!c.club);useBag()}},el('option',{value:'',textContent:'Not used'}),
+   ...Object.entries(CLUBS).map(([g,n])=>el('optgroup',{label:g},...n.map(x=>el('option',{value:x,textContent:x})))));
+  sel.value=c.club;sel.setAttribute('aria-label',`Club ${i+1}`);
+  const num=el('input',{id:`yds-${i}`,type:'number',inputMode:'numeric',min:10,max:400,value:c.yds,oninput:()=>{const d=Math.round(+num.value),ok=okYds(d);num.setAttribute('aria-invalid',!ok);if(ok){c.yds=d;useBag()}},onchange:()=>{num.value=c.yds;num.setAttribute('aria-invalid',false)}});
+  num.setAttribute('aria-label',`Distance for club ${i+1}, in yards`);
+  const row=el('li',{className:c.club?'':'unused'},sel,num,el('span',{textContent:'yds'}));return row}));
+}
+$('clubs').onclick=()=>{drawBag();$('bag').showModal()};
+$('bag-done').onclick=()=>$('bag').close();
+$('bag-sort').onclick=()=>{bag.sort((x,y)=>!x.club-!y.club||y.yds-x.yds);useBag();drawBag()};
+$('bag-reset').onclick=()=>{bag=startBag();useBag();drawBag()};
+$('bag').onclick=e=>{if(e.target===$('bag'))$('bag').close()};
+// A new driver distance re-places the driver point but keeps a start or green point that was moved.
+function redrive(){const p=plans.get(planKey());if(p){p.drive=drivePoint(hole,p.tee);p.stale=false}drawPlan()}
+$('reset').onclick=()=>{plans.delete(planKey());drawPlan()};
+$('whole').onclick=()=>pick(null);
+const step=d=>{const h=course.sets[sub].holes,i=hole?h.indexOf(hole)+d:d>0?0:h.length-1;pick(h[(i+h.length)%h.length])};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+$('topo').onclick=()=>setTopo({on:!topo.on});
+$('density').onchange=()=>setTopo({density:$('density').value});
+$('strength').oninput=()=>setTopo({strength:+$('strength').value});
+$('colors').replaceChildren(...Object.entries(COLORS).map(([c,n])=>{const b=el('button',{className:'dot',title:n,onclick:()=>setTopo({color:c})});b.dataset.c=c;b.style.setProperty('--c',c);b.setAttribute('aria-label',n);return b}));
+$('lines').onclick=()=>{outlined[surface()]=!outlined[surface()];drawOutlines()};
+$('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aim(null)};
+map.on('click',e=>{if(aimed&&!e.originalEvent.target.closest('.spot'))aim(null)});
+$('elev').onclick=()=>setElev({on:!elev.on});
+$('elev-opacity').oninput=()=>setElev({opacity:+$('elev-opacity').value});
+$('relief').oninput=()=>{relief=+$('relief').value;try{localStorage.setItem('relief',relief)}catch{}clearTimeout(reliefTimer);reliefTimer=setTimeout(drawArt,140)};
+$('photo').onclick=()=>{if(art)setArt(false)};$('art').onclick=()=>{if(!art)setArt(true)};
+const setArt=on=>{art=on;try{localStorage.setItem('rendering',art?'1':'0')}catch{}status('');drawBar();drawArt()};
+let wide;const sizer=new ResizeObserver(()=>{const w=map.getContainer().clientWidth+'x'+map.getContainer().clientHeight;if(wide&&w!==wide&&courses.length)course?refit():fit(corners(county));wide=w});
+sizer.observe($('map'));
+const refit=()=>{map.resize();hole?fitHole(hole):pick(null,true)};
+
+map.on('error',e=>{if(e.sourceId==='photo'||/img\//.test(e.error?.message||''))status('The satellite photo did not load. Reload the page to try again.')});
+map.on('data',e=>{if(e.sourceId==='photo'&&map.getSource('photo')&&map.isSourceLoaded('photo')&&$('load').textContent==='Loading satellite photo')status('')});
+map.on('load',async()=>{
+ try{
+  const d=await(await fetch('courses.json')).json();
+  courses=d;const bs=d.map(c=>c.bbox);county=[0,1,2,3].map(i=>Math[i<2?'min':'max'](...bs.map(b=>b[i])));
+ }catch{status('The course list did not load. Reload the page to try again.');return}
+ map.addSource('county',{type:'image',url:new URL('img/county.jpg',location.href).href,coordinates:corners([-122.8,47.0,-121.5,47.92])});
+ map.addLayer({id:'county',type:'raster',source:'county'});
+ map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
+ map.addSource('topo',{type:'geojson',data:empty,tolerance:.2});
+ const only=s=>{const k=RANKS.indexOf(s),own=['==',['%',['get','ft'],s],0];return k?['all',own,['!=',['%',['get','ft'],RANKS[k-1]],0]]:own}; // lines whose widest spacing is s
+ map.addLayer({id:'under-elev',type:'background',layout:{visibility:'none'}}); // keeps the photo and rendering below the elevation colors
+ for(const s of[...RANKS].reverse())map.addLayer({id:`edge-topo-${s}`,type:'line',source:'topo',filter:only(s),layout:{'line-join':'round'},paint:{'line-width':3.4}});
+ for(const s of[...RANKS].reverse())map.addLayer({id:`topo-${s}`,type:'line',source:'topo',filter:only(s),layout:{'line-join':'round'}});
+ const wide=w=>['interpolate',['linear'],['zoom'],13,w*.6,16,w,19,w*1.5];
+ for(const[k,[color,,fill]]of Object.entries(SHAPES))map.addLayer({id:k+'-fill',type:'fill',source:'geo',filter:['==',['get','k'],k],paint:{'fill-color':color,'fill-opacity':fill,'fill-antialias':false}},FIRST_LINE);
+ for(const[k,[color,w]]of Object.entries(SHAPES)){const f={type:'line',source:'geo',filter:['==',['get','k'],k],layout:{'line-join':'round'}};
+  map.addLayer({...f,id:k+'-edge',paint:{'line-color':'#0c2419','line-width':wide(w+2),'line-opacity':.5,'line-blur':.6}});map.addLayer({...f,id:k,paint:{'line-color':color,'line-width':wide(w)}})}
+ map.addLayer({id:'path',type:'line',source:'path',layout:{'line-cap':'round'},paint:{'line-color':'#fff','line-width':1.5,'line-dasharray':[2,2],'line-opacity':['case',['get','any'],.25,.7]}});
+ for(const s of[1,2,10,50])map.addLayer({id:`label-topo-${s}`,type:'symbol',source:'topo',filter:only(s),layout:{'symbol-placement':'line','symbol-spacing':260,'icon-rotation-alignment':'map','icon-keep-upright':true,'icon-padding':6}});drawTopo();
+ map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#ff9a4d','fill-opacity':.09}});
+ map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#10261d','line-width':4.5,'line-opacity':.45}});
+ map.addLayer({id:'rings',type:'line',source:'rings',paint:{'line-color':'#ffb27a','line-width':2}});
+ map.addLayer({id:'arcs-edge',type:'line',source:'arcs',layout:{'line-cap':'round'},paint:{'line-color':'#10261d','line-width':['case',['==',['get','k'],'stock'],7,4.5],'line-opacity':.5}});
+ map.addLayer({id:'arcs-range',type:'line',source:'arcs',filter:['==',['get','k'],'range'],paint:{'line-color':'#bfeaff','line-width':2.5,'line-dasharray':[2.5,1.5]}});
+ map.addLayer({id:'arcs-stock',type:'line',source:'arcs',filter:['==',['get','k'],'stock'],layout:{'line-cap':'round'},paint:{'line-color':'#ffe14a','line-width':4}});
+ map.addLayer({id:'shots-edge',type:'line',source:'shots',paint:{'line-color':'#10261d','line-width':6,'line-opacity':.55}});map.addLayer({id:'shots',type:'line',source:'shots',paint:{'line-color':'#fff','line-width':3}});
+ setTimeout(()=>document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show'),innerWidth<=760?0:6000); // credits fold into the i button
+ status('');route();addEventListener('hashchange',route);
+});
+}
