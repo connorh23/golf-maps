@@ -709,12 +709,12 @@ const REACH={fairway:6,green:2.5,bunker:1.2,tee:1};
 const smoothShape=f=>{const m=REACH[f.properties.k],g=f.geometry;if(!m)return f;const poly=c=>c.map(r=>smoothRing(r,m));
  return{...f,geometry:{type:g.type,coordinates:g.type==='Polygon'?poly(g.coordinates):g.coordinates.map(poly)}}};
 
-// Elevation colors: dark blue at the lowest ground on this hole's own tees, fairway and green, white at the highest. Nearby hills and hollows
-// beyond that range stay solid blue or white. Zoomed in, the range follows the part of the hole in view.
+// Elevation colors, as on a classic relief map: green at the lowest ground on this hole's own tees, fairway and green, then yellow, tan and brown up to white at the highest.
+// Nearby hills and hollows beyond that range stay solid green or white. Zoomed in, the range follows the part of the hole in view.
 const elev={on:false,opacity:65};let elevJob=0,elevKey='',tint=null,tintTimer=0;
 const readElev=()=>{try{const e=JSON.parse(localStorage.getItem('elevation'));if(e){elev.on=e.on===true;if(e.opacity>=0&&e.opacity<=100)elev.opacity=e.opacity}}catch{}};readElev();
-const BLUES=['#071d49','#0b3a7e','#1c5fa8','#4389c4','#7db3da','#b5d4ea','#e0edf6','#ffffff'].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)));
-$('blues').style.background=`linear-gradient(90deg,${BLUES.map(c=>`rgb(${c})`)})`;
+const HEIGHTS=['#1d6b45','#4f9650','#98c069','#e6e08f','#e3b967','#bf8145','#8f5a38','#b59a88','#ffffff'].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)));
+$('tints').style.background=`linear-gradient(90deg,${HEIGHTS.map(c=>`rgb(${c})`)})`;
 function clearElev(){elevJob++;elevKey='';clearTimeout(tintTimer);tintTimer=0;tint=null;dropLayer('elev');$('elev-key').hidden=true}
 async function drawElev(){
  $('elev').hidden=!hole;$('elev').setAttribute('aria-pressed',elev.on);$('elev-set').hidden=!hole||!elev.on;$('elev-opacity').value=elev.opacity;
@@ -763,7 +763,7 @@ function elevRange(){
  const spare=(1.5-(r[1]-r[0]))/2;return spare>0?[r[0]-spare,r[1]+spare]:r; // under 1.5 ft the survey's own noise would show
 }
 const LUT=new Uint32Array(1024);
-{const b=new Uint8ClampedArray(LUT.buffer);for(let i=0;i<1024;i++){const t=i/1023*(BLUES.length-1),k=Math.min(BLUES.length-2,t|0);for(let q=0;q<3;q++)b[i*4+q]=BLUES[k][q]+(BLUES[k+1][q]-BLUES[k][q])*(t-k);b[i*4+3]=255}}
+{const b=new Uint8ClampedArray(LUT.buffer);for(let i=0;i<1024;i++){const t=i/1023*(HEIGHTS.length-1),k=Math.min(HEIGHTS.length-2,t|0);for(let q=0;q<3;q++)b[i*4+q]=HEIGHTS[k][q]+(HEIGHTS[k+1][q]-HEIGHTS[k][q])*(t-k);b[i*4+3]=255}}
 function paintElev(){
  const{g,z,W,H,d,lo,hi}=tint,out=new Uint32Array(d.data.buffer),k=1023/(hi-lo);
  for(let i=0;i<z.length;i++){const v=(z[i]-lo)*k;out[i]=LUT[v<0?0:v>1023?1023:v|0]}
