@@ -1088,7 +1088,7 @@ map.on('load',async()=>{
  map.addLayer({id:'path',type:'line',source:'path',filter:kind(0),layout:{'line-cap':'round'},paint:{'line-color':'#fff','line-width':1.5,'line-dasharray':[2,2],'line-opacity':['case',['get','any'],.25,.7]}});
  // Saved plans of the other holes: a solid line through their points.
  map.addLayer({id:'plans-edge',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#10261d','line-width':5,'line-opacity':faint(.5)}});map.addLayer({id:'plans',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#fff','line-width':2.5,'line-opacity':faint(1)}});
- map.addLayer({id:'plans-dot',type:'circle',source:'path',filter:kind(2),paint:{'circle-radius':4.5,'circle-color':'#e23b2e','circle-stroke-color':'#fff','circle-stroke-width':2,'circle-opacity':faint(1),'circle-stroke-opacity':faint(1)}});
+ map.addLayer({id:'plans-dot',type:'circle',source:'path',filter:kind(2),paint:{'circle-radius':4.5,'circle-color':'#3c5697','circle-stroke-color':'#fff','circle-stroke-width':2,'circle-opacity':faint(1),'circle-stroke-opacity':faint(1)}});
  for(const s of[1,2,10,50])map.addLayer({id:`label-topo-${s}`,type:'symbol',source:'topo',filter:only(s),layout:{'symbol-placement':'line','symbol-spacing':260,'icon-rotation-alignment':'map','icon-keep-upright':true,'icon-padding':6}});drawTopo();
  const warn=['match',['get','k'],'hit','#ff4a3d','#ffb52e']; // trees in the way of a shot: a glow, the crown and its edge
  map.addLayer({id:'trees-glow',type:'line',source:'trees',paint:{'line-color':warn,'line-width':16,'line-blur':12,'line-opacity':.85}});
