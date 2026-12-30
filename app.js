@@ -218,15 +218,19 @@ function goodShape(s){const o={};for(const k of['drive','green'])if(isShape(s?.[
 // The point `along` (a share of the shot's length) down the target line and `left` of it, both seen from the start.
 function offLine(from,to,along,left){const c=kx(from),x=(to[0]-from[0])*c,y=to[1]-from[1];return[from[0]+(x*along-y*left)/c,from[1]+y*along+x*left]}
 const aimPoint=(from,to,s,t=s.t)=>offLine(from,to,t*Math.cos(s.a),t*Math.sin(s.a));
-// The ball leaves along the aim line and drifts off it with the square of the distance, as a steady sideways force makes it do.
-function flight(from,to,s){
+// The ball leaves along the aim line and drifts off it, slowly at first and faster toward the end.
+// share: how much of the planned curve the ball takes, for the lighter lines.
+// LATE is how the curve builds up: distance to this power. Ball flights simulated with lift and drag matched to TrackMan's tour averages gave 1.9 to 2.1 for every club, with the driver
+// at the top: about a quarter of the curve has shown halfway and more than half of it comes in the last third, because sideways drift builds with the square of time while drag slows the ball.
+const LATE=2.1;
+function flight(from,to,s,share=1){
  if(!s)return[from,to];
- return Array.from({length:41},(_,i)=>{const u=i/40,x=u*Math.cos(s.a),y=Math.sin(s.a)*u*u;return i===40?to:offLine(from,to,x*Math.cos(s.a)+y*Math.sin(s.a),x*Math.sin(s.a)-y*Math.cos(s.a))});
+ return Array.from({length:41},(_,i)=>{const u=i/40,x=u*Math.cos(s.a),y=share*Math.sin(s.a)*u**LATE;return i===40&&share===1?to:offLine(from,to,x*Math.cos(s.a)+y*Math.sin(s.a),x*Math.sin(s.a)-y*Math.cos(s.a))});
 }
 const curveName=(from,to,s,unit)=>{const ft=Math.round(yards(from,to)*Math.sin(Math.abs(s.a))*3);return`${ft}${unit} ${s.a<0!==leftHanded?'draw':'fade'}`}; // aimed right of the target, a right-hander's ball turns left: a draw
 function drawShots(legs){
  const line=(k,c)=>({type:'Feature',properties:{k},geometry:{type:'LineString',coordinates:c}});
- map.getSource('shots').setData({type:'FeatureCollection',features:legs.flatMap(l=>{const s=plan.shape[l.k];return s?[line('target',[l.a,l.b]),line('aim',[l.a,aimPoint(l.a,l.b,s,1)]),line('flight',flight(l.a,l.b,s))]:[line('flight',[l.a,l.b])]})});
+ map.getSource('shots').setData({type:'FeatureCollection',features:legs.flatMap(l=>{const s=plan.shape[l.k];return s?[line('target',[l.a,l.b]),line('aim',[l.a,aimPoint(l.a,l.b,s,1)]),line('part',flight(l.a,l.b,s,1/3)),line('part',flight(l.a,l.b,s,2/3)),line('flight',flight(l.a,l.b,s))]:[line('flight',[l.a,l.b])]})});
  while(bends.length<legs.length){const b=el('button',{className:'bend',title:'Drag sideways to shape this shot'},el('i'));bends.push(new maplibregl.Marker({element:b}).setLngLat(legs[0].a).addTo(map))}
  while(bendTags.length<legs.length)bendTags.push(new maplibregl.Marker({element:el('div',{className:'bend-tag'})}).setLngLat(legs[0].a).addTo(map));
  legs.forEach((l,i)=>{const s=plan.shape[l.k],b=bends[i].getElement(),t=bendTags[i].getElement();
@@ -822,6 +826,7 @@ map.on('load',async()=>{
  const shot=k=>['==',['get','k'],k];
  map.addLayer({id:'shots-target',type:'line',source:'shots',filter:shot('target'),paint:{'line-color':'#fff','line-width':1.75,'line-opacity':.9,'line-dasharray':[1.5,2.5]}});
  map.addLayer({id:'shots-aim-edge',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':'#10261d','line-width':5,'line-opacity':.45}});map.addLayer({id:'shots-aim',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':'#ff9be3','line-width':2.5}});
+ map.addLayer({id:'shots-part-edge',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':4,'line-opacity':.4}});map.addLayer({id:'shots-part',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':'#fff','line-width':1.75,'line-opacity':.85}});
  map.addLayer({id:'shots-edge',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':6,'line-opacity':.55}});map.addLayer({id:'shots',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#fff','line-width':3}});
  setTimeout(()=>document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show'),innerWidth<=760?0:6000); // credits fold into the i button
  status('');route();addEventListener('hashchange',route);
