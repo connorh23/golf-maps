@@ -1,4 +1,4 @@
-// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, and a phone-sized screen.
+// Serves the site under /golf-maps/, as GitHub Pages does, and opens it in Chrome: the course list, a hole in both views, saving a plan, and a phone-sized screen.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {extname,join,normalize,sep} from 'node:path';
@@ -42,6 +42,11 @@ async function visit(size,label){
   await page.goto(`${base}#${course.id}-hole-${hole.n}`);
   await until(`hole ${hole.n} with its shot markers`,n=>document.body.innerText.includes('Hole '+n)&&document.querySelectorAll('.maplibregl-marker').length>=2,hole.n);
   await until('the satellite view',loaded);
+  await page.$eval('#save',b=>b.click());
+  await page.reload({waitUntil:'load'});
+  await until('the saved plan to load again',()=>document.getElementById('save').textContent.includes('Saved'));
+  await until('the satellite view',loaded);
+  await page.evaluate(()=>localStorage.clear());
   await page.$eval('#art',b=>b.click());
   await until('the rendered view',()=>document.getElementById('art').getAttribute('aria-pressed')==='true'&&document.getElementById('load').hidden);
   await page.close();
