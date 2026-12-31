@@ -21,6 +21,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `rounds.js`, `shots.js`, `handicap.js`, `roundsync.js`, `rounds.css`: My rounds, the scorecards of rounds played and their shots on the map, kept in the browser's own database and, where the site has a server, in the account of whoever is signed in. A round can be hole by hole or just a total, also on a course that is not here. They load when the window is first opened
 - `live.js`: a round while it is being played. The location is read only when a button is pressed. Slopes, heights and the rendered view are off then, because of the Rules of Golf, unless it is a practice round
 - `detect.js`: finds the shots of a round from where the player stopped. A plain function without a map or a clock, so a saved track (Save track on the scorecard of a round being played) can be run through it again with `golfLive.feed`
+- `stats.js`: the averages over all rounds and how far each club goes, for Pro. Shots that were found automatically only count once the player has said they are right
 - `vendor/maplibre-gl-4.7.1/`: the map library, unchanged from npm, so the map does not depend on another site to start
 
 ## Accounts

@@ -487,6 +487,35 @@ async function auto(){
  await context.close();
  console.log('\u2713 Auto');
 }
+// Averages, against two rounds worked out by hand, then the window, and the offer instead of it on a free account.
+async function stats(){
+ const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Averages: ${e.message}`));
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Averages: timed out waiting for ${what}. Page: "${await page.evaluate(()=>document.querySelector('dialog[open]')?.innerText).catch(()=>'')}"`)}};
+ const press=async t=>until(`the button "${t}"`,t=>{const b=[...document.querySelectorAll('#rounds button')].find(b=>b.textContent===t||b.querySelector('b')?.textContent===t);b?.click();return!!b},t);
+ const open=async()=>{await until('the course list',()=>document.querySelectorAll('#list li').length>9);await page.$eval('#my-rounds',b=>b.click());await until('My rounds',()=>document.querySelector('.handicap-row'))};
+ await page.goto(`${base}?try=pro`,READY);await open();
+ const got=await page.evaluate(()=>{
+  // Shots go straight north. s(yards along, club, lie, more)
+  const s=(y,club,lie,more)=>({at:[-122,47+y/121610],club,lie,...more}),h=(n,par,score,putts,pen,shots=[],end)=>({k:0,n,par,yds:400,hcp:n,score,putts,pen,shots,end:end&&[-122,47+end/121610],at:0});
+  // Hole 1: green in 2 of par 4, fairway hit. 2: a penalty, so no distances, fairway missed. 3: par 3, green hit, 3 putts. 4: a guess, which does not count. 5: par 5 with the green in 3. 6-9: par 4s in 5 with 2 putts.
+  const a=[h(1,4,4,2,0,[s(0,'Driver','tee'),s(250,'8 iron','fairway')],400),h(2,4,6,2,1,[s(0,'Driver','tee'),s(100,'8 iron','rough'),s(300,'8 iron','fairway')],400),h(3,3,4,3,0,[s(0,'8 iron','tee')],152),
+   h(4,4,4,2,0,[s(0,'Driver','tee'),s(120,'8 iron','fairway',{guess:true})],400),h(5,5,5,2,0,[s(0,'Driver','tee'),s(260,'8 iron','rough'),s(414,'8 iron','fairway')],444),...[6,7,8,9].map(n=>h(n,4,5,2,0))];
+  const b=[h(1,4,5,1,0,[s(0,'Driver','tee'),s(230,'8 iron','fairway')],376),...[2,3,4,5,6,7,8,9].map(n=>h(n,4,null,null,0))]; // not finished, so its holes count but its score does not
+  const r=(id,holes,more)=>({v:1,id,course:null,name:id,played:'2026-05-01',at:1,mode:'past',done:true,total:null,par:null,rating:null,holes,...more}),rounds=[r('a',a),r('b',b),r('c',Array.from({length:18},(_,i)=>h(i+1,4,null,null,0)),{total:90})];
+  localStorage.setItem('rounds',JSON.stringify(Object.fromEntries(rounds.map(r=>[r.id,r]))));
+  const w=golfStats.work(rounds,golfRounds.result,golfApp.yards);
+  return[w.scored.map(s=>[s.holes,s.n,s.value]),w.pars.map(p=>[p.par,p.n,p.value]),[w.putts.n,w.putts.value,w.putts.three],[w.greens.hit,w.greens.n],[w.fairways.hit,w.fairways.n],w.clubs.map(c=>[c.club,c.n,c.value,c.longest])];
+ });
+ // Putts: 19 on 9 holes and 1 on 1, so 20 / 10 * 18. Greens: holes 1, 3, 4 and 5 of the first round. Its scores: 4+6+4+4+5+4*5 = 43, the par 4s 39 with the 5 of the second, over 8. Fairways: hole 1 twice, of holes 1, 2, 5 and 1. 8 iron: 150, 152, 154 and 146, without the 30.
+ const want=[[[18,1,90],[9,1,43]],[[3,1,4],[4,8,4.875],[5,1,5]],[10,36,1],[4,10],[2,4],[['Driver',3,250,260],['8 iron',4,151,154]]];
+ if(JSON.stringify(got)!==JSON.stringify(want))throw Error(`Averages: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+ await press('Close');await open();await press('Averages');await until('the window',()=>/Usual/.test(document.getElementById('rounds').textContent)&&document.querySelectorAll('.figures>div').length===5);
+ if(await page.$eval('#rounds',e=>e.scrollWidth>e.clientWidth))throw Error('Averages: the window is too wide for a phone');
+ await page.evaluate(()=>sessionStorage.clear());await page.goto(`${base}?try=free`,READY);await page.evaluate(()=>{const holes=[{k:0,n:1,par:4,yds:400,hcp:1,score:4,putts:2,pen:0,shots:[],at:0}];localStorage.setItem('rounds',JSON.stringify({a:{v:1,id:'a',course:null,name:'A',played:'2026-05-01',at:1,mode:'past',done:true,holes}}))});
+ await open();await press('Averages');await until('the offer',()=>/Dogleg Pro/.test(document.querySelector('dialog[open]:not(#rounds)')?.textContent));
+ await page.close();
+ console.log('\u2713 Averages');
+}
 async function offline(){
  const context=await browser.createBrowserContext(),page=await context.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Offline: ${e.message}`));
  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Offline: timed out waiting for ${what}. Page: "${await page.evaluate(()=>[document.getElementById('offline')?.textContent,document.getElementById('toast')?.textContent,document.getElementById('load')?.textContent,location.href].join(' | ')).catch(()=>'')}"`)}};
@@ -514,7 +543,7 @@ async function offline(){
  console.log('\u2713 Offline');
 }
 try{
-  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap,live,auto,offline},only=process.argv.slice(2); // name some to run just those
+  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap,live,auto,stats,offline},only=process.argv.slice(2); // name some to run just those
   for(const[name,run]of Object.entries(parts))if(!only.length||only.includes(name))await run();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();

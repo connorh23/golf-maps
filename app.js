@@ -1261,7 +1261,7 @@ let roundsFiles=null;
 const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
 function loadRounds(){
  const js=src=>load(el('script',{src}));
- return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js'),js('live.js'),...(tiers.on.auto?[js('detect.js')]:[])]).catch(e=>{roundsFiles=null;throw e});
+ return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js'),js('live.js'),js('stats.js'),...(tiers.on.auto?[js('detect.js')]:[])]).catch(e=>{roundsFiles=null;throw e});
 }
 // A round that was being played goes on after a reload.
 function backToRound(){
