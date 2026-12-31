@@ -5,7 +5,7 @@ const APP='dogleg-app',COURSES='dogleg-courses',WEEK=7*864e5,full=p=>new URL(p,d
 const read=()=>{try{return JSON.parse(localStorage.getItem('offline'))||{}}catch{return{}}},write=o=>localStorage.setItem('offline',JSON.stringify(o)); // {course: {at, name: of its terrain files}}
 const can='serviceWorker'in navigator&&'caches'in window&&isSecureContext;
 // Files that load later than the page itself.
-const LATER=['rounds.css','roundsync.js','rounds.js','shots.js','handicap.js','offline.js','manifest.webmanifest','brand/logo.svg','brand/icon.svg','states/wa.json','img/county.jpg'];
+const LATER=['rounds.css','roundsync.js','rounds.js','shots.js','handicap.js','live.js','offline.js','manifest.webmanifest','brand/logo.svg','brand/icon.svg','states/wa.json','img/county.jpg'];
 const courseFiles=(c,name)=>[`courses/${c}.json`,`geo/${c}.json`,`img/${c}-wide.jpg`,`img/${c}.jpg`,`topo/${name}.json`,`scene/${c}.json`,`scene/${name}.png`];
 
 async function fill(cache,list,get,done=()=>{}){ // a few at a time. Everything or nothing: the store changes once all of it is here

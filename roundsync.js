@@ -69,7 +69,7 @@ function make({store,live,changed}){
  const soon=(ms=4000)=>{if(!me())return;clearTimeout(timer);timer=setTimeout(sync,ms)}; // waits until the typing stops
  addEventListener('online',()=>soon(0));document.addEventListener('visibilitychange',()=>{if(document.hidden&&timer)soon(0)});addEventListener('account-synced',()=>soon(0));
  return{sync,soon,ready,mine,
-  async saved(r){await ready();const m=marks.get(r.id);if(m?.gone)await put({...m,gone:undefined,sent:null});if(me()){count();soon()}}, // also brings a deleted round back
+  async saved(r){await ready();const m=marks.get(r.id);if(m?.gone)await put({...m,gone:undefined,sent:null});if(me()){count();soon(r.done===false?30000:4000)}}, // while a round is played, its changes go a few at a time. Also brings a deleted round back
   async removed(id){await ready();const m=marks.get(id);if(m?.rev)await put({...m,gone:'wait'});else if(m){marks.delete(id);await store.unmark(id)}if(me()){count();soon()}},
   say:()=>!cloud||tiers.trying?'Rounds are saved in this browser.':!me()?'Rounds are saved in this browser. Sign in to have them on your other devices too.':state||'Rounds are saved in this browser and in your account.'};
 }
