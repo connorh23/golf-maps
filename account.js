@@ -3,8 +3,9 @@
 // While this is empty, or if Clerk can't be reached, the account row stays hidden.
 const CLERK_KEY='pk_test_Y29ycmVjdC1odW1wYmFjay00NTE1LmNsZXJrLmFjY291bnRzLmRldiQ';
 
-(async()=>{
+(async function begin(){
  if(!CLERK_KEY||tiers.trying)return;
+ if(navigator.onLine===false){tiers.unreachable();addEventListener('online',begin,{once:true});return} // a saved course was opened without a signal
  const row=document.getElementById('account'),signIn=document.getElementById('sign-in'),user=document.getElementById('user');
  const appearance={variables:{colorPrimary:'var(--pick)',colorPrimaryForeground:'var(--onpick)',colorBackground:'var(--bg)',colorForeground:'var(--ink)',colorMutedForeground:'var(--soft)',colorNeutral:'var(--ink)',colorInput:'var(--bg)',colorInputForeground:'var(--ink)',fontFamily:'Archivo,system-ui,sans-serif',borderRadius:'2px'}};
  try{

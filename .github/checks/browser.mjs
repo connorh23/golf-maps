@@ -11,13 +11,15 @@ const FAKE_KEY='pk_test_'+Buffer.from(CLERK_HOST+'$').toString('base64');
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const TYPES={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'};
+let down=false,release='',allOn=false; // down: the site can't be reached. release: text added to app.js, as a new version would. allOn: the switches in limits.js are on
 const server=createServer(async(req,res)=>{
+  if(down){req.socket.destroy();return}
   const path=decodeURIComponent(new URL(req.url,'http://x').pathname);
   if(path==='/favicon.ico')return res.writeHead(204).end();
   const file=normalize(join(root,path.replace(/^\/golf-maps\//,'')||'index.html'));
   try{
     if(!path.startsWith('/golf-maps/')||!file.startsWith(normalize(root+sep)))throw 0;
-    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);if(file.endsWith('limits.js')&&req.headers['x-fake-clerk'])body=body.toString().replace(/\b(limits|prompts|data|rounds|estimate):false/g,'$1:true');res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
+    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);if(file.endsWith('limits.js')&&(allOn||req.headers['x-fake-clerk']))body=body.toString().replace(/\b(limits|prompts|data|rounds|estimate):false/g,'$1:true');if(release&&file.endsWith('app.js'))body+=release;res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
   }catch{res.writeHead(404).end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -166,7 +168,8 @@ async function tiers(){
   const at=async(c,n)=>{await page.evaluate(h=>{location.hash=h},holeOf(c,n));await until(`hole ${n}`,key=>golfApp.at().key===key&&document.querySelectorAll('.spot').length,`${c.id}/0/${n}`)};
   const save=()=>page.$eval('#save',b=>b.click()),asks=(what,text)=>until(what,t=>document.querySelector('#ask[open]')?.textContent.includes(t),text);
   const shots=()=>page.$eval('#shots',e=>e.textContent);
-  const arcs=async who=>{await page.focus('.spot:not(.tee)');await page.keyboard.press('ArrowRight');await until(`club arcs for ${who}`,()=>{const t=[...document.querySelectorAll('.arc-tag')].map(e=>e.textContent);return t.length>1&&t.every(t=>/^[A-Z\d].* \d+$/.test(t))})};
+  // The arcs go away 2.5 seconds after the last key, and drawing a map can stop the page for longer than that. So the key is pressed and the arcs are read in one go, again until they are there.
+  const arcs=who=>until(`club arcs for ${who}`,()=>{const s=document.querySelector('.spot:not(.tee)');if(!s)return false;s.focus();s.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));const t=[...document.querySelectorAll('.arc-tag')].map(e=>e.textContent);return t.length>1&&t.every(t=>/^[A-Z\d].* \d+$/.test(t))});
   await page.goto(`${base}?try=guest${holeOf(two[0],1)}`,READY);
   await until('heights on a sample hole',()=>/plays like/.test(document.getElementById('shots').textContent));
   if(/iron|wood|wedge|hybrid|Driver,/.test(await shots()))throw Error(`Limits: a guest is shown a club: ${await shots()}`);
@@ -408,8 +411,35 @@ async function handicap(){
  await page.close();
  console.log('\u2713 Handicap');
 }
+// A course saved on the device opens while the site can't be reached, a round can be filled in then, and a new version of the app still arrives.
+async function offline(){
+ const context=await browser.createBrowserContext(),page=await context.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Offline: ${e.message}`));
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Offline: timed out waiting for ${what}. Page: "${await page.evaluate(()=>[document.getElementById('offline')?.textContent,document.getElementById('toast')?.textContent,document.getElementById('load')?.textContent,location.href].join(' | ')).catch(()=>'')}"`)}};
+ const id=course.id,at=h=>until(`hole ${h}`,(id,h)=>window.golfApp?.at().key===`${id}/0/${h}`&&document.querySelectorAll('.spot').length&&document.getElementById('load').hidden,id,h);
+ allOn=true;
+ const n=course.sets[0].holes.slice(0,2).map(h=>h.n);
+ await page.goto(`${base}#${id}-hole-${n[0]}`,READY);await at(n[0]);
+ if(await page.evaluate(()=>navigator.serviceWorker.getRegistrations().then(l=>l.length)))throw Error('Offline: something is installed before a course is saved');
+ await page.$eval('#offline',b=>{if(b.hidden)throw Error('The button to save a course is not there');b.click()});await until('the course to be saved',()=>/^Saved/.test(document.getElementById('offline').textContent));
+ down=true;
+ try{
+  const files=[];page.on('response',r=>{if(r.fromServiceWorker())files.push(new URL(r.url()).pathname)});
+  await page.goto('about:blank');await page.goto(`${base}#${id}-hole-${n[1]}`,READY);await at(n[1]);
+  if(!files.some(f=>f.endsWith('/app.js'))||!files.some(f=>f.endsWith(`/img/${id}.jpg`)))throw Error(`Offline: the app did not come from the store: ${files}`);
+  await page.$eval('#my-rounds',b=>b.click());await until('My rounds',()=>document.querySelector('.handicap-row'));
+ }finally{down=false}
+ release='\nwindow.newer=true;';
+ try{await page.goto('about:blank');await page.goto(`${base}#${id}-hole-${n[0]}`,READY);await until('the new version',()=>window.newer);
+  down=true;await page.goto('about:blank');await page.goto(`${base}#${id}-hole-${n[0]}`,READY);await until('the new version from the store',()=>window.newer);await at(n[0])}finally{down=false;release=''}
+ // A copy that is a week old is renewed when the course opens.
+ await page.evaluate(()=>{const o=JSON.parse(localStorage.getItem('offline'));for(const c of Object.values(o))c.at=1;localStorage.setItem('offline',JSON.stringify(o))});await page.reload(READY);await at(n[0]);await until('the old copy to be renewed',()=>Object.values(JSON.parse(localStorage.getItem('offline'))).every(c=>c.at>1));
+ await page.$eval('#offline',b=>b.click());await until('the course to be removed',()=>/^Save to/.test(document.getElementById('offline').textContent));
+ if(await page.evaluate(()=>caches.keys().then(l=>l.length)))throw Error('Offline: files stay behind after the last course is removed');
+ allOn=false;await context.close();
+ console.log('\u2713 Offline');
+}
 try{
-  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap},only=process.argv.slice(2); // name some to run just those
+  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap,offline},only=process.argv.slice(2); // name some to run just those
   for(const[name,run]of Object.entries(parts))if(!only.length||only.includes(name))await run();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();

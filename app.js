@@ -1087,7 +1087,7 @@ function drawBar(){
  $('menu-name').textContent=course?.name||'Courses';$('menu').setAttribute('aria-label',`${course?.name||'Courses'}, show the course list`);$('dock').hidden=!course;document.body.classList.toggle('docked',!!course);
  $('pick').replaceChildren(el('b',{textContent:hole?`Hole ${hole.n}`:hs.length?'Pick a hole':'Course view'}),el('span'));
  $('prev').hidden=$('next').hidden=!hs.length;
- $('name').textContent=course?.name||'';$('facts').replaceChildren();
+ $('name').textContent=course?.name||'';$('facts').replaceChildren();drawOffline();
  if(course){const k=hs.filter(savedAt).length,u=hs.filter(unsaved).length;$('facts').append([course.city,set?.par&&`par ${set.par}`,k&&`plans saved for ${k} of ${hs.length} holes`,u&&`unsaved changes on ${u===1?'1 hole':u+' holes'}`].filter(Boolean).join(', '));
   if(course.web)$('facts').append('  ',el('a',{href:course.web,target:'_blank',rel:'noopener',textContent:'Website',style:'color:inherit'}))}
  $('whole').hidden=!hole;
@@ -1186,7 +1186,7 @@ async function go(id,k=0,n,replace){
   map.addSource(p,{type:'image',url:new URL(`img/${file}.jpg`,location.href).href,coordinates:corners(box)});
   map.addLayer({id:p,type:'raster',source:p,paint:{'raster-fade-duration':200}},'under-elev')}
  if(terrainAt(null,c))tiers.file(`topo/${sceneOf(c)}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(t=>{if(me===loads){coarse=decodeTopo(t);if(!dense)map.getSource('topo').setData(coarse)}}).catch(()=>{if(me===loads)oops('The contour lines for this course did not load.',reopen)});
- try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});drawSlopes();
+ try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){if(offlineOn&&savedOffline().includes(c.id))setTimeout(()=>loadOffline().then(()=>golfOffline.refresh(c.id),()=>{}),3000);features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});drawSlopes();
   fairways=g.features.filter(f=>f.properties.k==='fairway').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
   if(hole&&!logging&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}
   drawArt();if(hole&&pressed?.key===planKey())pressGreen(pressed.p)}}catch{if(me===loads)oops('The outlines for this course did not load.',reopen)}
@@ -1210,6 +1210,7 @@ window.golfApp={
   onGreen:p=>onGreen(p),plan:()=>{const p=savedAt(hole);return p&&{tee:p.tee,pts:targetsOf(p).map(t=>t.at)}},
   clubs:()=>tiers.clubs?inBag().map(c=>c.club):[...NAMES],
   lie:p=>{if(!features.length)return null;for(const k of['green','bunker','tee','fairway'])if(features.some(f=>f.properties.k===k&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(r=>inside(p,r))))return k;return'rough'}},
+ sceneName:id=>sceneOf(courses.find(c=>c.id===id)),
  name:k=>courses.find(c=>c.id===k.split('/')[0])?.name||'another course',
  openBag:()=>openBag(),
  at:()=>({key:course&&hole?planKey():'',id:course?.id,locked:!!hole&&!terrainAt(),sample:course?.sample?`${course.id}/0/${course.sample[0]}`:''}),
@@ -1254,8 +1255,8 @@ let noted='';
 addEventListener('account-note',e=>{const{text,kind}=e.detail;$('sync-note').textContent=text;if(kind==='full'&&text&&text!==noted)oops(text);noted=text});
 // My rounds comes in its own files, which load the first time it is opened.
 let roundsFiles=null;
+const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
 function loadRounds(){
- const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
  const js=src=>load(el('script',{src}));
  return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js')]).catch(e=>{roundsFiles=null;throw e});
 }
@@ -1266,6 +1267,19 @@ async function openRounds(){
 }
 // Rounds that have not reached the account yet, from a course without a signal for example, are sent when the app is next open.
 addEventListener('account-synced',()=>{try{if(cloud&&tiers.on.rounds&&!roundsFiles&&JSON.parse(localStorage.getItem('roundsHere'))?.unsent)loadRounds().then(()=>golfRounds.sync(),()=>{})}catch{}});
+// Saving a course to open it without a signal. It goes with My rounds, and a trial run leaves nothing behind on the device.
+const offlineOn=tiers.on.rounds&&!tiers.trying&&'serviceWorker'in navigator&&'caches'in window;let offlineFile=null,savingCourse='';
+const loadOffline=()=>offlineFile??=load(el('script',{src:'offline.js'})).catch(e=>{offlineFile=null;throw e});
+const savedOffline=()=>{try{return Object.keys(JSON.parse(localStorage.getItem('offline'))||{})}catch{return[]}};
+function drawOffline(){const b=$('offline');b.hidden=!offlineOn||!course;if(b.hidden)return;b.disabled=!!savingCourse;b.textContent=savingCourse?savingCourse===course.id?'Saving this course\u2026':'Saving another course\u2026':savedOffline().includes(course.id)?'Saved to open without a signal. Remove':'Save to open without a signal'}
+async function saveOffline(){
+ const c=course;if(savingCourse||!c)return;savingCourse=c.id;drawOffline();
+ try{await loadOffline();if(golfOffline.saved(c.id))await golfOffline.remove(c.id);else{await golfOffline.save(c.id,(n,of)=>{if(course===c)$('offline').textContent=`Saving, ${Math.round(n/of*100)}%`});tiers.say(`${c.name} now opens without a signal on this device.`)}}
+ catch(e){console.warn('The course was not saved.',e);oops(e?.name==='QuotaExceededError'?'There is not enough room on this device to save this course.':'This course was not saved. Check your connection.',saveOffline)}
+ savingCourse='';drawOffline();
+}
+$('offline').onclick=saveOffline;
+if(offlineOn)document.head.append(el('link',{rel:'manifest',href:'manifest.webmanifest'}));
 $('my-rounds').hidden=!tiers.on.rounds;$('my-rounds').onclick=()=>{if(courses.length)openRounds()};
 $('q').oninput=()=>drawList();
 $('q').onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)return;const l=found();if(l.length===1){$('q').blur();go(l[0].id)}};
