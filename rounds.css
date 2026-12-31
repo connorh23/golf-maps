@@ -12,6 +12,7 @@
 #rounds .warn{color:var(--wrong);font-weight:600}#rounds .warn:empty{display:none}
 .rounds-foot{position:sticky;bottom:0;z-index:1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:12px;padding:10px 0 16px;background:var(--bg);border-top:1px solid var(--line)}#rounds .say{flex:1 1 100%;margin:0}#rounds .say:empty{display:none}
 @media(min-width:480px){.rounds-form.two{grid-template-columns:1fr 1fr}.rounds-form.two label{grid-template-columns:auto minmax(0,1fr)}}
+#rounds .seg{margin-top:12px}#rounds .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}#rounds .pair[hidden]{display:none}#rounds input[aria-invalid=true]{border:2px solid light-dark(#b3261e,#ff9d92)}#rounds tbody th button:disabled .num{text-decoration:none}#rounds p+.btn{margin-top:12px}
 /* The shots of a round on the map. See shots.js. */
 #shotlog{display:none}.logging #shotlog{display:grid;gap:8px;width:100%;padding:8px 10px 10px;border-radius:3px;background:var(--bg);color:var(--ink);box-shadow:0 1px 6px #0007;max-height:52vh;overflow-y:auto}
 .logging :is(#dock>:not(#shotlog),#menu,.hole){display:none!important}.logging .maplibregl-canvas-container{cursor:crosshair}

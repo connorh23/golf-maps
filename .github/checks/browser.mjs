@@ -304,7 +304,7 @@ async function rounds(){
  const press=async t=>until(`the button "${t}"`,t=>{const b=[...document.querySelectorAll('#rounds button')].find(b=>b.textContent===t&&!b.disabled);b?.click();return!!b},t);
  const open=async()=>{await until('the course list',()=>document.querySelectorAll('#list li').length>9);await page.$eval('#my-rounds',b=>b.click());await until('My rounds',()=>document.querySelector('#rounds[open]'))};
  const sum=()=>page.$$eval('#rounds .sum',l=>l.map(r=>[...r.querySelectorAll('td')].map(d=>d.textContent).join('|'))),is=(what,got,want)=>{if(JSON.stringify(got)!==JSON.stringify(want))throw Error(`Rounds: ${what}: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)};
- const on=async date=>page.$eval('.rounds-form input',(e,d)=>{e.value=d},date);
+ const on=async date=>page.$eval('.rounds-form [type=date]',(e,d)=>{e.value=d},date);
  await page.evaluate(()=>localStorage.clear()); // whoever was signed in in the checks before
  await page.reload(READY);await until('the button',()=>!document.getElementById('my-rounds').hidden);is('files loaded before the window is opened',files,[]);
  await open();await press('Add a past round');await until('the form',()=>document.querySelector('.rounds-form'));await page.select('.rounds-form select','druids-glen');await on('2999-01-01');
@@ -316,7 +316,7 @@ async function rounds(){
  await page.focus('#rounds [aria-label="Hole 3, score"]');await page.keyboard.type('2');await until('word of a score that can\u2019t be',()=>/^Hole 3:/.test(document.querySelector('.warn').textContent));
  await page.keyboard.press('Backspace');await page.keyboard.type('10');is('a score of ten',(await sum())[0],'50|+14|18|');is('the warning after it is put right',await page.$eval('.warn',e=>e.textContent),'');
  await until('the round to be saved',()=>!golfRounds.saving);await page.reload(READY);await open();await until('the round after a reload',()=>/Druid's Glen.*Jun 7, 2026.*18 holes, 36 putts.*95.*\+23/s.test(document.querySelector('.rounds-list')?.textContent));
- await page.$eval('.rounds-list button',b=>b.click());await until('the tees',()=>document.querySelectorAll('.rounds-form label:not([hidden])').length===2);
+ await page.$eval('.rounds-list button',b=>b.click());await until('the tees',()=>document.querySelector('.rounds-form select').options.length===4);
  const yds=()=>page.$eval('#rounds tbody small',e=>e.textContent),was=await yds();await page.select('.rounds-form select','gold');if(await yds()===was)throw Error('Rounds: other tees do not change the yards');
  await press('Delete');await press('Undo');await until('the round after Undo',()=>document.querySelectorAll('.rounds-list li').length===1);
  await press('Add a past round');await until('the window about more rounds',()=>/Keep more rounds/.test(document.querySelector('#ask[open]')?.textContent));
@@ -325,6 +325,21 @@ async function rounds(){
  await press('Add a past round');await until('its nines',()=>document.querySelectorAll('.rounds-form select')[1]?.options.length===4);
  await page.evaluate(()=>{const s=document.querySelectorAll('.rounds-form select');s[1].value='1';s[1].dispatchEvent(new Event('change'));s[2].value='3'});await press('Fill in the scorecard');await until('its scorecard',()=>document.querySelector('#rounds table')&&localStorage.getItem('rounds'));
  is('two nines',await page.evaluate(()=>Object.values(JSON.parse(localStorage.getItem('rounds')))[0].holes.map(h=>h.k+'/'+h.n).join()),[...Array(18)].map((_,i)=>(i<9?'0/':'1/')+(i%9+1)).join());
+ // Old scores with only a total, on a course that isn't in the app: one after another, then changed, then hole by hole
+ const row=async(name,value)=>until(`the row "${name}"`,(name,value)=>{const l=[...document.querySelectorAll('#rounds label')].find(l=>l.firstChild.textContent===name&&!l.hidden&&!l.closest('[hidden]')),e=l?.querySelector('input,select');if(!e)return false;e.value=value;for(const t of['input','change'])e.dispatchEvent(new Event(t));return true},name,value);
+ await press('Done');await press('Add a past round');await press('Just the total');await row('Course','other');await row('Name','Test Links');await row('Date','2025-07-04');await row('Total','19');await press('Save');
+ await until('a refusal of a total that can\u2019t be',()=>/36 to 360/.test(document.querySelector('.say').textContent));
+ await row('Total','91');await row('Rating','own');await row('Slope','500');await press('Save');await until('a refusal of a slope that can\u2019t be',()=>/55 to 155/.test(document.querySelector('.say').textContent));
+ await row('Rating','own');await row('Slope','130');await page.$eval('#rounds .pair input',e=>{e.value='72.4';e.dispatchEvent(new Event('input'))});
+ await press('Save, add more');await until('word that it is saved',()=>/^Saved 91 at Test Links/.test(document.querySelector('.say').textContent));
+ await row('Date','2025-08-01');await row('Total','88');await press('Save');
+ await until('three rounds',()=>document.querySelectorAll('.rounds-list li').length===3);
+ const old=await page.$$eval('.rounds-list button',l=>l.slice(1).map(e=>[e.querySelector('b').textContent,...[...e.querySelectorAll('.total *')].map(x=>x.textContent)].join()));is('the old totals',old,['Test Links,88,+16','Test Links,91,+19']);
+ is('the ratings kept',await page.evaluate(()=>Object.values(JSON.parse(localStorage.getItem('rounds'))).filter(r=>!r.course).map(r=>r.rating)),Array(2).fill({who:'own',cr:72.4,slope:130}));
+ await page.evaluate(()=>document.querySelectorAll('.rounds-list button')[2].click());await row('Total','90');await press('Fill in each hole');
+ if(await page.$eval('#rounds tbody th button',b=>!b.disabled))throw Error('Rounds: a hole of a course that is not in the app offers the map');
+ await page.keyboard.type('4');await until('the total to keep counting',()=>/until every hole/.test(document.querySelector('#rounds').textContent));await page.keyboard.type('4'.repeat(17));await until('the holes to count instead',()=>/add up to 72/.test(document.querySelector('#rounds').textContent));
+ await press('Done');await until('the list',()=>/^Test Links.*72E?/.test(document.querySelectorAll('.rounds-list button')[2]?.textContent));
  await page.close();
  console.log('✓ Rounds');
 }
