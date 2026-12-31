@@ -56,8 +56,15 @@ function upgrade(what){
 }
 function checkout(){
  if(trying)ask({title:'Trial run: payment',text:'In the real app the payment page opens here. No card is needed now.',buttons:[{text:'Pretend to pay',main:true,run:()=>pretend('pro')},{text:'Cancel'}]});
+ else if(cloud){
+  const pay=()=>cloud.pay().then(url=>location.href=url,noSale);
+  L.staging?ask({title:'Test site: payment',text:'This copy of the app takes no money. Going on gives your account Pro for a few days.',buttons:[{text:'Pretend to pay',main:true,run:pay},{text:'Cancel'}]}):pay();
+ }
  else if(L.checkout)location.href=L.checkout;
- else ask({title:'Pro isn\u2019t on sale yet',buttons:[{text:'OK',main:true}]});
+ else noSale();
+}
+function noSale(){
+ ask({title:'Pro isn\u2019t on sale yet',buttons:[{text:'OK',main:true}]});
 }
 let running=false;
 async function finish(){
@@ -90,6 +97,17 @@ function stopSave(stop,draft){
    buttons:[{text:'Delete and save',danger:true,run:()=>{const gone=golfApp.swap(stop.others,draft);if(gone)say(`Deleted ${old}. ${hole[0].toUpperCase()+hole.slice(1)} is saved.`,{ms:UNDO,button:'Undo',run:()=>golfApp.undo(gone,draft)})}},{text:'Cancel'}]})},
   {text:'Cancel'}]});
 }
+// The account refused plans that are over a limit, for example ones made on another device or before signing in. They stay in this browser.
+let told='';
+function refused(keys){
+ const id=keys.sort().join();if(id===told||document.querySelector('#ask[open]')||get('pending'))return;told=id;
+ const kept=Object.keys(get('plans')||{}).filter(k=>!keys.includes(k)),ids=[...new Set(kept.map(k=>k.split('/')[0]))],n=keys.length,mine=many(n,'plan'),up={text:'Upgrade to Pro',main:true,run:()=>upgrade({kind:'refused'})};
+ const second=on.pro&&keys.some(k=>!ids.includes(k.split('/')[0])),where=ids.length===1?`at ${golfApp.name(ids[0])}`:`on ${ids.length} courses`,old=many(kept.length,'plan');
+ tell('refused','shown');
+ ask({title:`${mine} ${n===1?'is':'are'} only in this browser`,text:[second?`Your account has ${old} ${where}, and without Pro it holds plans for one course at a time. The ${n===1?'other plan stays':'others stay'} here, but not on your other devices.`:`Your account holds ${L.plans.free} plans. The ${n===1?'other stays':'others stay'} here, but not on your other devices.`,...(on.pro?[`Pro is ${L.price}.`]:[])],buttons:[
+  ...(on.pro?[up]:[]),...(second&&kept.length?[{text:`Delete the ${kept.length===1?'plan':kept.length+' plans'} ${where}`,danger:true,run:()=>ask({title:`Delete ${old} ${where}?`,text:`They go from this browser and your account, and ${n===1?'this plan is':'these plans are'} saved to your account instead. You can undo this for 30 seconds.`,buttons:[{text:'Delete',danger:true,run:()=>{const gone=golfApp.swap(kept);if(gone)say(`Deleted ${old}.`,{ms:UNDO,button:'Undo',run:()=>golfApp.undo(gone)})}},{text:'Cancel'}]})}]:[]),{text:'Keep it this way'}]});
+}
+addEventListener('account-refused',e=>golfApp.ready.then(()=>refused(e.detail)));
 // A press on something with a lock. The button says what it belongs to in data-pro.
 function locked(b){
  const kind=b.dataset.pro,at=golfApp.at(),sample=at.sample;tell(kind,'shown');
@@ -134,7 +152,7 @@ function yourData(){
 }
 async function download(){
  if(who)await accountSync.now();
- const me=who&&api.account.info(),file={made:new Date().toISOString(),...(me?{account:{...me,plan:tier}}:{}),...accountSync.everything(),...(me?{accountCopy:api.account.raw()}:{})}; // the account's own copy also holds anything this version of the app can't read
+ const me=who&&api.account.info(),file={made:new Date().toISOString(),...(me?{account:{...me,plan:tier}}:{}),...accountSync.everything(),...(me?{accountCopy:await api.account.raw().catch(()=>'Your account could not be reached, so this file holds only what is in this browser.')}:{})}; // the account's own copy also holds anything this version of the app can't read
  const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,1)],{type:'application/json'}));
  el('a',{href:url,download:'my-golf-data.json'}).click();setTimeout(()=>URL.revokeObjectURL(url),60000);say('Your data is in my-golf-data.json.');
 }
@@ -159,20 +177,24 @@ function pretend(t){
 }
 function startTrial(){
  api.account={signIn:()=>ask({title:'Trial run: sign-in',text:'In the real app you would enter your email or pick Google here. This makes a pretend account in this tab.',buttons:[{text:'Pretend to sign in',main:true,run:()=>pretend('free')},{text:'Cancel'}]}),
-  info:()=>({name:'Trial player',email:'player@example.com'}),raw:()=>get('account')||{},remove:async()=>{put('account',null);pretend('guest')}};
+  info:()=>({name:'Trial player',email:'player@example.com'}),raw:async()=>get('account')||{},remove:async()=>{put('account',null);pretend('guest')}};
  document.getElementById('sign-in').onclick=()=>signIn();
  const t=(id,name)=>{const b=el('button',{textContent:name,onclick:()=>{if(tier!==id)pretend(id)}});b.dataset.t=id;return b};
  bar=el('div',{id:'trial'},el('span',{textContent:'Trial run'}),el('div',{className:'seg'},t('guest','Guest'),t('free','Free'),t('pro','Pro')),el('button',{className:'link',textContent:'Start over',onclick:()=>{accountSync.stop();localStorage.clear();sessionStorage.removeItem('noted');location.reload()}}),el('button',{className:'link',textContent:'Leave',onclick:()=>{accountSync.stop();localStorage.clear();const u=new URL(location.href);u.searchParams.delete('try');location.href=u}}));
  document.body.prepend(bar);document.body.classList.add('trying');pretend(mode);
 }
 
-const api=window.tiers={trying,on,check,stopSave,saved,holeOpened,say,calm:()=>{if(note?.bad)hush()},account:null,
+let arrived;
+const api=window.tiers={trying,ready:new Promise(r=>arrived=r),unreachable:()=>arrived(),
+ // Map files that only Pro gets are asked for with proof of who is asking, where there is a server to check it.
+ file:path=>cloud&&on.pro&&isPro()&&/^(topo\/.*\.json|scene\/.*\.png)$/.test(path)?cloud.file(path):fetch(path),
+ on,check,stopSave,saved,holeOpened,say,calm:()=>{if(note?.bad)hush()},account:null,
  get tier(){return tier},get terrain(){return isPro()},get clubs(){return isPro()},
  // t: guest, free or pro. person: the signed-in user, or null. Called whenever the account service has news.
  set(t,person){
   const first=!known,was=tier,out=!!who&&!person;known=true;who=person;tier=t;put('tier',t);
   if(person)put('kept',null);else synced=false;
-  if(was!==t)dispatchEvent(new CustomEvent('tier'));
+  if(was!==t)dispatchEvent(new CustomEvent('tier'));arrived();
   if(!person&&(first||out))askToKeep();
   if(synced)finish();
  },

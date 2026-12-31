@@ -95,16 +95,18 @@ async function sync(){
   writeLocal(down);const now=readLocal();for(const k in R)if(now[k]===R[k])base[k]=R[k]; // an item this version can't read is not counted as shared, so it is never deleted from the account
   for(const k in up)if(B[k]!==undefined)base[k]=B[k];
   saveBase(base);if(Object.keys(down).length)dispatchEvent(new CustomEvent('account-data',{detail:Object.keys(down)}));
-  let f;
+  let f,refused=[];
   for(let tries=0;;tries++){
    f=fit(R,up,limit);if(!Object.keys(f.send).length)break;
-   try{await store.patch(nest(f.send));break}catch(e){if(tries<6&&e?.errors?.[0]?.code==='form_param_exceeds_allowed_size')limit-=400;else throw e}
+   try{refused=(await store.patch(nest(f.send)))?.refused||[];break}catch(e){if(tries<6&&e?.errors?.[0]?.code==='form_param_exceeds_allowed_size')limit-=400;else throw e}
   }
   if(user!==me)return;
+  for(const k of refused)delete f.send[k]; // over a limit: these stay in this browser only
   for(const[k,v]of Object.entries(f.send))if(v===null)delete base[k];else base[k]=v;
   saveBase(base);last=Date.now();
   const n=f.left.length;left=changed();
-  say(n?`Your account is full. ${n===1?'1 change is':n+' changes are'} saved only in this browser. Delete plans you no longer need to make room.`:'','full');
+  say(n?`Your account is full. ${n===1?'1 change is':n+' changes are'} saved only in this browser. Delete plans you no longer need to make room.`:refused.length?`${refused.length===1?'1 plan is':refused.length+' plans are'} saved only in this browser.`:'',n?'full':'refused');
+  if(refused.length)dispatchEvent(new CustomEvent('account-refused',{detail:refused.map(k=>k.slice(5))}));
  }catch(e){console.warn('Saving to the account failed.',e);if(user===me){say('Your account can\u2019t be reached. Changes are saved in this browser and will be sent later.','offline');timer=setTimeout(sync,60000)}}
  finally{busy=false;if(user===me)dispatchEvent(new CustomEvent('account-synced'));if(again){again=false;soon()}}
 }
@@ -120,5 +122,5 @@ const everything=()=>({plans:json('plans')||{},unsavedPlans:json('drafts')||{},c
 // Empties this browser. "synced" has to go too: with it, the next sign-in would take the empty browser for deleted plans and delete them from the account.
 const clear=()=>{user=null;clearTimeout(timer);for(const k of['bag','driver','plans','drafts','hinted','favorites','synced',...SETTINGS])localStorage.removeItem(k)};
 const now=async()=>{clearTimeout(timer);if(busy)await new Promise(r=>addEventListener('account-synced',r,{once:true}));await sync()};
-window.accountSync={count,unsent,everything,clear,now,start(id,s){if(user===id)return;user=id;store=s;left='';sync()},stop(){user=null;clearTimeout(timer);say('')}};
+window.accountSync={count,unsent,everything,clear,now,start(id,s){if(user===id)return;user=id;store=s;limit=s.limit||LIMIT;left='';sync()},stop(){user=null;clearTimeout(timer);say('')}};
 }

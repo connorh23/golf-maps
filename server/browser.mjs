@@ -1,0 +1,63 @@
+// Opens the app in Chrome with its real server on this computer, and a stand-in for Clerk: one account on two devices, the limits, going Pro and leaving.
+import { createRequire } from 'node:module';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { root } from './build.mjs';
+import { signer, start } from './local.mjs';
+const puppeteer = createRequire(join(root, '.github/checks/x.js'))('puppeteer-core');
+
+const [one, two] = readdirSync(join(root, 'courses')).map(f => JSON.parse(readFileSync(join(root, 'courses', f), 'utf8'))).filter(c => c.sample?.join() === '1,2,3' && c.sets[0].holes.length >= 9);
+const maps = Object.fromEntries([one, two].flatMap(c => [`topo/${c.id}.json`, `topo/${c.id}-sample.json`, `scene/${c.id}.json`, `scene/${c.id}.png`, `scene/${c.id}-sample.png`]).map(f => [f, join(root, f)]));
+const PORT = 8797, local = await start({ port: PORT, maps }), sign = signer(local.home), proxy = process.env.HTTPS_PROXY;
+const browser = await (puppeteer.default ?? puppeteer).launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=localhost'] : [])] });
+const problems = [], key = c => `${c.id}/0/`, holeOf = (c, n) => `#${c.id}-hole-${n}`;
+
+// Clerk's part: who is signed in is kept in this browser, and a token is signed when asked for.
+const CLERK = `window.Clerk={load:async()=>{},addListener:f=>{Clerk.tell=f;f({user:localStorage.getItem('in')?Clerk.person:null})},
+ person:{id:'user_1',fullName:'Test golfer',unsafeMetadata:{fav:{'${two.id}':'1'}},delete:async()=>{localStorage.removeItem('in')}},
+ get user(){return localStorage.getItem('in')?Clerk.person:null},get session(){return Clerk.user&&{getToken:()=>clerkToken('user_1')}},
+ openSignIn:()=>{localStorage.setItem('in','1');Clerk.tell({user:Clerk.person})},mountUserButton:e=>{e.textContent='Test golfer'},unmountUserButton:e=>{e.textContent=''}}`;
+async function device(name) {
+  const page = await (await browser.createBrowserContext()).newPage(); await page.setViewport({ width: 1300, height: 800 });
+  page.on('pageerror', e => problems.push(`${name}: ${e.message}`)); page.on('dialog', d => d.dismiss());
+  const files = []; page.on('response', r => { const p = new URL(r.url()).pathname; if (/^\/(topo|scene|api)\//.test(p)) files.push(`${r.status()} ${p}`); });
+  await page.exposeFunction('clerkToken', id => sign(id)); await page.setRequestInterception(true);
+  page.on('request', r => { const u = new URL(r.url()); if (/clerk/.test(u.hostname)) r.respond({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: u.pathname.includes('clerk-js') ? CLERK : '' }); else r.continue(); });
+  const until = async (what, fn, ...a) => { try { await page.waitForFunction(fn, { timeout: 30000 }, ...a); } catch { throw Error(`${name}: timed out waiting for ${what}. Window: "${await page.$eval('#ask', e => e.textContent).catch(() => '')}", files: ${files.slice(-12)}`); } };
+  return { page, files, until,
+    open: async (c, n) => { await page.goto(`${local.home}/${holeOf(c, n)}`); await until(`hole ${n}`, h => location.hash === h && document.querySelectorAll('.spot').length, holeOf(c, n)); await until('sign-in', () => !document.getElementById('account').hidden && tiers.account); },
+    press: async t => { await until(`the button "${t}"`, t => [...document.querySelectorAll('#ask[open] button,#toast button')].some(b => b.textContent === t), t); await page.evaluate(t => [...document.querySelectorAll('#ask[open] button,#toast button')].find(b => b.textContent === t).click(), t); },
+    click: id => page.$eval('#' + id, b => b.click()),
+    plans: keys => until(`the plans ${keys}`, k => Object.keys(JSON.parse(localStorage.getItem('plans')) || {}).sort().join() === k, [...keys].sort().join()) };
+}
+const held = async () => Object.keys((await (await fetch(local.home + '/api/data', { headers: { authorization: `Bearer ${sign('user_1')}` } })).json()).items);
+const server = async (what, test) => { for (let i = 0; ; i++) { const h = await held(); if (test(h)) return; if (i > 40) throw Error(`The server should hold ${what}, and has: ${h}`); await new Promise(r => setTimeout(r, 250)); } };
+const has = c => h => h.filter(k => k.startsWith('plan.')).join() === c.map(([c, n]) => `plan.${key(c)}${n}`).join();
+try {
+  const a = await device('First device');
+  await a.open(one, 1); await a.until('heights on a sample hole', () => /plays like/.test(document.getElementById('shots').textContent));
+  await a.click('sign-in'); await a.until('the favorite Clerk held', id => document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed') === 'true', two.id);
+  await a.click('save'); await server('the first plan', has([[one, 1]]));
+  console.log('✓ Saving to the account');
+
+  const b = await device('Second device');
+  await b.open(two, 1); await b.click('save'); await b.click('sign-in');
+  await b.until('word that the plan is only here', () => /only in this browser/.test(document.querySelector('#ask[open]')?.textContent));
+  await b.plans([key(one) + 1, key(two) + 1]); await server('only the first course', has([[one, 1]]));
+  await b.press(`Delete the plan at ${one.name}`); await b.press('Delete'); await b.plans([key(two) + 1]); await server('only the second course', has([[two, 1]]));
+  console.log('✓ One course at a time on two devices');
+
+  await b.open(two, 5); await b.until('the free plan', () => tiers.tier === 'free');
+  await b.click('art'); await b.press('Upgrade to Pro'); await Promise.all([b.page.waitForNavigation(), b.press('Pretend to pay')]);
+  await b.until('Pro', () => tiers.tier === 'pro' && !document.querySelector('[data-pro]') && /plays like/.test(document.getElementById('shots').textContent) && !location.search);
+  for (const f of [`/topo/${two.id}.json`, `/scene/${two.id}.png`]) if (!b.files.includes('200 ' + f)) throw Error(`Pro did not load ${f}: ${b.files}`);
+  await b.open(two, 5); await b.until('Pro after opening the app again', () => tiers.tier === 'pro' && /plays like/.test(document.getElementById('shots').textContent));
+  if (a.files.some(f => /\.(json|png)$/.test(f) && !/-sample\.|scene\/.*json/.test(f) && !f.includes('/api/'))) throw Error(`Pro files were asked for without Pro: ${a.files}`);
+  console.log('✓ Going Pro');
+
+  await b.click('my-data'); await b.press('Delete my account'); await Promise.all([b.page.waitForNavigation(), b.press('Delete my account')]); await b.plans([]); await server('nothing', h => !h.length);
+  console.log('✓ Deleting the account');
+  const failed = [...a.files, ...b.files].filter(f => !/^(200|304)/.test(f) && !/^404 \/api\/items/.test(f)); if (failed.length) problems.push(`Requests that failed: ${failed}`);
+} catch (e) { problems.push(e.message, local.log().split('\n').filter(l => /error/i.test(l)).slice(-5).join('\n')); }
+await browser.close(); local.stop();
+if (problems.length) { console.error(problems.filter(Boolean).map(p => `✗ ${p}`).join('\n')); process.exitCode = 1; }

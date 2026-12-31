@@ -21,7 +21,7 @@ function load(id){
  const p=read(id),me=loading={id,p};p.catch(()=>{}).then(()=>{if(loading===me)loading={}});return p;
 }
 async function read(id){
- const get=async p=>{const r=await fetch(p);if(!r.ok)throw Error(p);return r};
+ const get=async p=>{const r=await tiers.file(p);if(!r.ok)throw Error(p);return r};
  const[s,blob]=await Promise.all([get(`scene/${courseOf(id)}.json`).then(r=>r.json()),get(`scene/${id}.png`).then(r=>r.blob())]);
  const bmp=await createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'}).catch(()=>createImageBitmap(blob));
  const c=cv(s.W,s.H),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(bmp,0,0);

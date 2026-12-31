@@ -30,3 +30,9 @@ jobs:
         run: npm ci --prefix .github/checks --ignore-scripts
       - name: Open the site in Chrome
         run: node .github/checks/browser.mjs
+      - name: Install the server
+        run: npm ci --prefix server
+      - name: Check the server
+        run: node server/test.mjs
+      - name: Open the site with its server in Chrome
+        run: node server/browser.mjs
