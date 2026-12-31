@@ -355,7 +355,7 @@ function fillTreeTip(t){
 }
 function closeTree(){treeTip?.m.remove();treeTip=null}
 map.on('zoomend',()=>{if(marked.length)markTrees()});
-// The card beside a target. Closed, it shows the club and how far the shot plays, an orange dot for a curve, and a red or amber outline for trees.
+// The card beside a target. Closed, it shows the club and the actual distance, an orange dot for a curve, and a red or amber outline for trees.
 // An amber number is how far the shot plays past the longest club. Pressing the card opens a scorecard with a name for every number. The switch in the Layers menu keeps all cards open; each card can still be closed by hand.
 // A card finds its own place beside the target until it is dragged. Then its middle stays where it was dropped on the ground, kept as `card` on the point, with a line to the
 // target. Dropping it on its target, or Delete, lets it find its own place again.
@@ -386,7 +386,7 @@ function fillCard(m){
   const bend=curve&&strip('curve',curve);if(bend)bend.insertAdjacentHTML('afterbegin',CURVE);
   e.replaceChildren(...[span('head',club||'Shot'),span('cells',cell('Yards',`${l.d}`),...(l.up===null?[]:[cell([l.up<0?'Down':'Up',span('wide','hill')],`${Math.abs(l.up)} ft`)]),...(like?[cell('Plays like',`${l.plays}`,'like')]:[])),
    bend,l.past&&strip('close',l.past),l.warn&&strip(l.hit?'hit':'close',l.warn[0].toUpperCase()+l.warn.slice(1))].filter(Boolean));
- }else e.replaceChildren(span('brief',...(club?[club]:[]),span('num',club?`${like?l.plays:l.d}`:`${like?l.plays:l.d} yds`),...(l.past?[span('over',`+${l.over}`)]:[]),...(curve?[span('bent')]:[])));
+ }else e.replaceChildren(span('brief',...(club?[club]:[]),span('num',club?`${l.d}`:`${l.d} yds`),...(l.past?[span('over',`+${l.over}`)]:[]),...(curve?[span('bent')]:[])));
  e.classList.toggle('open',m.open);e.classList.toggle('bad',l.hit);e.classList.toggle('near',!!(l.warn||l.past)&&!l.hit);
  e.setAttribute('aria-expanded',m.open);
  e.setAttribute('aria-label',[club||'Shot',`${l.d} yards`,like&&`plays like ${l.plays}`,l.past,curve,l.warn].filter(Boolean).join(', '));
