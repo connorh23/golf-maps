@@ -156,6 +156,9 @@ async function tiers(){
   await at(two[0],4);
   if(/plays like|hill/.test(await shots())||await page.$eval('#art',b=>b.getAttribute('aria-pressed')==='true'||b.dataset.pro!=='terrain'))throw Error('Limits: a guest gets terrain on a locked hole');
   await arcs('a guest on a locked hole');
+  await until('the note at the first locked hole',()=>/Terrain is free on holes 1, 2 and 3/.test(document.getElementById('toast')?.textContent));await press('See what Pro adds');await asks('the Pro window','First you make a free account');
+  await press('$4.99 a month');if(await page.evaluate(()=>[...document.querySelectorAll('#ask .seg [aria-pressed=true]')].map(b=>b.textContent).join())!=='$4.99 a month')throw Error('Limits: the monthly price was not picked');await press('$29.99 a year');await press('Not now');
+  await page.$eval('#clubs',b=>b.click());await asks('the Pro window from Clubs','Your clubs are part of Pro');await press('Set right- or left-handed');await until('the choice of hand',()=>document.querySelector('#bag[open]')&&document.getElementById('hand').offsetParent);await page.$eval('#bag-done',b=>b.click());
   await save();await asks('the sign-up window at a 4th plan','free account');
   await press('Create a free account');await press('Pretend to sign in');await count(4);
   await arcs('a free account');
@@ -168,7 +171,7 @@ async function tiers(){
   await until('Pro to open the terrain and clubs',()=>!document.querySelector('[data-pro]')&&/plays like \d+ yds, [A-Z\d]/.test(document.getElementById('shots').textContent));
   await arcs('Pro');
   if(!files.some(f=>f.endsWith(`/scene/${two[1].id}.png`)))throw Error('Limits: Pro did not load the full terrain');
-  await page.$eval('#my-data',b=>b.click());await asks('the Your data page',"Trial player");
+  await page.$eval('#my-data',b=>b.click());await asks('the Account page',"Trial player");
   await press('Delete my account');await Promise.all([page.waitForNavigation(),press('Delete my account')]);await count(0);
   if(await page.evaluate(()=>sessionStorage.getItem('try.account')))throw Error('Limits: the account was not emptied');
   await page.goto(base);if(await page.evaluate(()=>tiers.trying||localStorage.getItem('plans')))throw Error('Limits: a trial run left something behind');

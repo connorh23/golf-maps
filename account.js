@@ -15,13 +15,13 @@ const CLERK_KEY='pk_test_Y29ycmVjdC1odW1wYmFjay00NTE1LmNsZXJrLmFjY291bnRzLmRldiQ
  }catch(e){console.warn('Sign-in is not available.',e);tiers.unreachable();return}
  let shown=false;
  const openSignIn=()=>Clerk.openSignIn({withSignUp:true,fallbackRedirectUrl:location.href,signUpFallbackRedirectUrl:location.href}); // back to the same hole
- tiers.account={signIn:openSignIn,remove:()=>cloud?cloud.remove():Clerk.user.delete(),raw:async()=>cloud?cloud.everything():Clerk.user.unsafeMetadata,info:()=>({name:Clerk.user.fullName||'',email:Clerk.user.primaryEmailAddress?.emailAddress||'',since:Clerk.user.createdAt})};
+ tiers.account={signIn:openSignIn,remove:()=>cloud?cloud.remove():Clerk.user.delete().then(()=>true),raw:async()=>cloud?cloud.everything():Clerk.user.unsafeMetadata,info:()=>({name:Clerk.user.fullName||'',email:Clerk.user.primaryEmailAddress?.emailAddress||'',since:Clerk.user.createdAt})};
  let now=null;
  // With a server, it says who has Pro and keeps the items.
  const enter=async who=>{
   if(now===who.id)return;now=who.id;let tier;
   try{tier=await cloud.tier()}catch(e){console.warn(e);tier=tiers.tier==='pro'?'pro':'free'}
-  if(now===who.id){tiers.set(tier,who);accountSync.start(who.id,cloud.store)}
+  if(now===who.id){tiers.set(tier,who);if(cloud.waiting)tiers.late();accountSync.start(who.id,cloud.store)}
  };
  Clerk.addListener(({user:who})=>{
   signIn.hidden=!!who;user.hidden=!who;row.hidden=false;
@@ -35,5 +35,5 @@ const CLERK_KEY='pk_test_Y29ycmVjdC1odW1wYmFjay00NTE1LmNsZXJrLmFjY291bnRzLmRldiQ
   else accountSync.stop();
   if(who!==undefined)tiers.set(!who?'guest':who.publicMetadata?.pro===true?'pro':'free',who); // publicMetadata can't be changed from the browser, only in the Clerk dashboard. undefined: Clerk is still working it out
  });
- signIn.onclick=openSignIn;
+ signIn.onclick=()=>tiers.signIn();
 })();

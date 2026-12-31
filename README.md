@@ -12,7 +12,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `brand/`: the Dogleg logo, icons and link preview picture. The colors are at the top of the styles in `index.html`: emerald `#00805a`, orange `#de7348` and ink `#06231a`, with blue `#3c5697` in the logo. The font is Archivo.
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
 - `limits.js`: what guests, free accounts and Pro get, and the switches that turn it on
-- `tiers.js`, `tiers.css`: the locks, limit windows, sign-up notes and Your data page
+- `tiers.js`, `tiers.css`: the locks, limit windows, sign-up notes, the Pro window and the Account page
 - `cloud.js`: the app's side of the server, used only on Cloudflare
 - `server/`: the server, and how it gets to Cloudflare
 - `sync.js`: keeps clubs, plans, settings and favorites in the player's account
@@ -39,8 +39,8 @@ Everything about limits is **off**, so every visitor gets everything. The switch
 | Switch | Turns on | When |
 | --- | --- | --- |
 | `limits` | 3 saved plans for a guest, 18 for a free account | Real accounts |
-| `prompts` | Two small notes that suggest an account | Real accounts |
-| `data` | The Your data page, and a question about what to keep after signing out | Real accounts |
+| `prompts` | Small notes that suggest an account: after a first plan or a favorite, and on coming back | Real accounts |
+| `data` | The Account page, and a question about what to keep after signing out | Real accounts |
 | `pro` | Terrain and saved clubs for Pro only (everyone sees the club arcs, at usual distances), and one course at a time for everyone else | Paid launch |
 
 To try them, open the site with `?try=guest`, `?try=free` or `?try=pro`. A trial run uses pretend data and a pretend account that stay in the tab. It stops working once `pro` is on.
@@ -69,10 +69,10 @@ GitHub Pages serves the public site and has no server. The same app also runs on
 
 | Copy | Address starts with | Gets a new version | Switches |
 | --- | --- | --- | --- |
-| Staging | `dogleg-staging` | By itself, after every merge | All on, with a pretend payment |
+| Staging | `dogleg-staging` | By itself, after every merge | All on, with a pretend payment, and an End Pro button on the Account page |
 | Production | `dogleg` | By hand, until a domain points at it | Those in `limits.js` |
 
-- `index.js` checks who is signed in, hands out the map files, keeps saved items in a database and enforces the limits. Payments wait for the Stripe keys.
+- `index.js` checks who is signed in, hands out the map files, keeps saved items in a database and enforces the limits. Payments wait for the Stripe keys: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE` (yearly) and `STRIPE_PRICE_MONTH`. Stripe sends players back to `/?pro=welcome` or `/?pro=cancelled`, and `cloud.js` then opens the hole they left.
 - `deploy.mjs` makes the database and storage the first time, uploads the map files that changed, publishes, and checks what a visitor gets. If that fails it goes back to the version before.
 - `migrations/` holds the database tables. Only ever add to them, because an older version of the app may run against them.
 
