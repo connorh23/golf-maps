@@ -106,7 +106,7 @@ async function visit(size,label){
   const free=()=>page.evaluate(()=>golfApp.trees().find(t=>t.clear&&document.elementFromPoint(t.x,t.y)?.matches('canvas')));
   await until('the map to stand still',()=>{const r=document.querySelector('.spot.green').getBoundingClientRect(),at=r.x+','+r.y,n=window.still?.at===at?window.still.n+1:0;window.still={at,n};return n>5});
   let tree;for(let i=0;i<40&&!(tree=await free());i++)await page.$eval('.bend',b=>{b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))});
-  if(!tree)throw Error(`${label}: no tree that a bent drive clears`);
+  if(!tree)throw Error(`${label}: no tree that a bent drive clears. ${await page.evaluate(()=>JSON.stringify({drive:document.querySelector('.bend')?.getAttribute('aria-label').slice(0,40),shots:document.getElementById('shots').textContent.slice(0,200),trees:golfApp.trees().map(t=>[Math.round(t.x),Math.round(t.y),t.clear,document.elementFromPoint(t.x,t.y)?.outerHTML.slice(0,60)])}))}`);
   await page.mouse.click(tree.x,tree.y);
   await until('the note about a cleared tree',()=>/^\d+ ft tree.*clears it by about \d+ ft/.test(document.querySelector('.tree-tip')?.textContent));
   await page.$eval('.tree-tip .dim',b=>b.click());
