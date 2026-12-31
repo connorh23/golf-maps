@@ -212,5 +212,7 @@ const makeTilt=(map,app)=>{
  return{active,refresh,colors,read:()=>{read();paint();lift()},
   pitch:()=>{if(!app.on()||!wanted)return 0;nudges=2;return VIEW}, // for a move to a hole
   fly:()=>app.on()&&wanted&&map.getPitch()>30&&(nudges=2,fly()), // the same, when the ground is already there
-  state:()=>({at:map.getCenter().toArray(),zoom:map.getZoom(),pitch:map.getPitch(),ground:!!map.terrain,height:map.terrain?.exaggeration??0,trees:shown?.n??0,moving:map.isMoving()})}; // for the site checks
+  // Back to a view from before, exactly as it was. Its ground has to be there first, so that the camera ends at the right height.
+  back:async v=>{nudges=0;map.stop();const h=app.hole();if(v.pitch>.5){await ground(true);if(app.hole()!==h||app.green())return}map.easeTo({...v,duration:still?0:1300,essential:true})},
+  state:()=>({at:map.getCenter().toArray(),zoom:map.getZoom(),bearing:map.getBearing(),pitch:map.getPitch(),ground:!!map.terrain,height:map.terrain?.exaggeration??0,trees:shown?.n??0,moving:map.isMoving()})}; // for the site checks
 };
