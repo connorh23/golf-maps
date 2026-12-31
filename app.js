@@ -1211,7 +1211,7 @@ window.golfApp={
    if(hole&&planKey()===key){drawPlan();sheet(false);fitHole(hole)}else await go(id,+s,n,true)},
   stop(){stopLog();if(hole){drawPlan();fitHole(hole)}},
   onGreen:p=>onGreen(p),green:()=>greenRings()?.[0],plan:()=>{const p=savedAt(hole);return p&&{tee:p.tee,pts:targetsOf(p).map(t=>t.at)}},
-  clubs:()=>tiers.clubs?inBag().map(c=>c.club):[...NAMES],
+  ready:()=>!!features.length,lineOf:(k,n)=>course.sets[k]?.holes.find(h=>h.n===n)?.line,bag:()=>tiers.clubs?inBag().map(c=>({...c})):[],clubs:()=>tiers.clubs?inBag().map(c=>c.club):[...NAMES],
   lie:p=>{if(!features.length)return null;for(const k of['green','bunker','tee','fairway'])if(features.some(f=>f.properties.k===k&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(r=>inside(p,r))))return k;return'rough'}},
  sceneName:id=>sceneOf(courses.find(c=>c.id===id)),
  name:k=>courses.find(c=>c.id===k.split('/')[0])?.name||'another course',
@@ -1261,7 +1261,7 @@ let roundsFiles=null;
 const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
 function loadRounds(){
  const js=src=>load(el('script',{src}));
- return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js'),js('live.js')]).catch(e=>{roundsFiles=null;throw e});
+ return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js'),js('live.js'),...(tiers.on.auto?[js('detect.js')]:[])]).catch(e=>{roundsFiles=null;throw e});
 }
 // A round that was being played goes on after a reload.
 function backToRound(){

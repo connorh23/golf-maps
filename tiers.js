@@ -3,7 +3,7 @@
 // These checks only steer the app. Anyone can get around them in their own browser, so what matters for money is checked again on the server.
 {
 const L=golfLimits,mode=new URLSearchParams(location.search).get('try');
-const trying=!L.on.pro&&['guest','free','pro'].includes(mode),on=trying?{limits:true,prompts:true,data:true,rounds:true,estimate:L.on.estimate,pro:true}:L.on;
+const trying=!L.on.pro&&['guest','free','pro'].includes(mode),on=trying?{limits:true,prompts:true,data:true,rounds:true,estimate:L.on.estimate,auto:L.on.auto,pro:true}:L.on;
 // A trial run keeps everything apart from the player's real data: it swaps localStorage for a copy that lives in this tab.
 if(trying){
  const P='try.',real=sessionStorage,keys=()=>Object.keys(real).filter(k=>k.startsWith(P));
@@ -204,7 +204,7 @@ function askToKeep(){
 async function wipe(){
  leaving=true;accountSync.clear();if(!trying&&window.caches){localStorage.removeItem('offline');await Promise.all(['dogleg-app','dogleg-courses'].map(n=>caches.delete(n))).catch(()=>{})}
  if(!trying)await new Promise(r=>{const d=indexedDB.deleteDatabase('dogleg-rounds');d.onsuccess=d.onerror=d.onblocked=r;setTimeout(r,2000)});
- for(const k of['rounds','playing','roundsHere','roundsAt','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
+ for(const k of['rounds','playing','track','roundsHere','roundsAt','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
 }
 
 const TIER_NAMES={guest:'Guest',free:'Free',pro:'Pro'};
@@ -259,7 +259,7 @@ function startTrial(){
 }
 
 let arrived;
-const api=window.tiers={trying,ready:new Promise(r=>arrived=r),unreachable:()=>arrived(),
+const api=window.tiers={trying,get auto(){return!!on.auto&&isPro()},ready:new Promise(r=>arrived=r),unreachable:()=>arrived(),
  // Map files that only Pro gets are asked for with proof of who is asking, where there is a server to check it.
  file:(path,more)=>cloud&&on.pro&&isPro()&&/^(topo\/.*\.json|scene\/.*\.png)$/.test(path)?cloud.file(path,more):fetch(path,more),
  on,check,stopSave,roundsFull,saved,favorited,holeOpened,say,late,seePro,calm:()=>{if(note?.bad)hush()},account:null,

@@ -20,6 +20,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `sw.js`, `offline.js`, `manifest.webmanifest`: saving a course on the device, so that it opens without a signal. Only people who save a course get `sw.js`
 - `rounds.js`, `shots.js`, `handicap.js`, `roundsync.js`, `rounds.css`: My rounds, the scorecards of rounds played and their shots on the map, kept in the browser's own database and, where the site has a server, in the account of whoever is signed in. A round can be hole by hole or just a total, also on a course that is not here. They load when the window is first opened
 - `live.js`: a round while it is being played. The location is read only when a button is pressed. Slopes, heights and the rendered view are off then, because of the Rules of Golf, unless it is a practice round
+- `detect.js`: finds the shots of a round from where the player stopped. A plain function without a map or a clock, so a saved track (Save track on the scorecard of a round being played) can be run through it again with `golfLive.feed`
 - `vendor/maplibre-gl-4.7.1/`: the map library, unchanged from npm, so the map does not depend on another site to start
 
 ## Accounts
@@ -47,6 +48,7 @@ Everything about limits is **off**, so every visitor gets everything. The switch
 | `data` | The Account page, and a question about what to keep after signing out | Real accounts |
 | `rounds` | My rounds: 1 round for a guest, 5 for a free account. On in staging while it is being built | Once it has been tried on a course |
 | `estimate` | A handicap worked out from the rounds, always called an estimate. On in staging only, not in trial runs | Once a lawyer has said that it may be public |
+| `auto` | Finding shots automatically while playing, for Pro. On in staging only, not in trial runs | Once it has been right often enough on real courses |
 | `pro` | Terrain and saved clubs for Pro only (everyone sees the club arcs, at usual distances), and one course at a time for everyone else | Paid launch |
 
 To try them, open the site with `?try=guest`, `?try=free` or `?try=pro`. A trial run uses pretend data and a pretend account that stay in the tab. It stops working once `pro` is on.
