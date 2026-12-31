@@ -131,6 +131,10 @@ body:not(.docked) #tools{display:none}
 .spot:not(.drive):not(.green) i{background:#06231a}
 .link{font-stretch:semi-condensed;flex:none}
 @media(max-width:760px){#top{flex-wrap:wrap;gap:0 10px}#top h2{flex:1 1 100%}#fav{margin-left:-4px}}
+#lift{display:flex;gap:6px;pointer-events:none}#lift>*{pointer-events:auto}#tilt{min-width:44px;justify-content:center;padding:0 11px}#heights{display:flex;align-items:center;padding-left:12px;border-radius:3px;background:var(--bg);color:var(--soft);box-shadow:0 1px 6px #0007;font-weight:600;font-size:16px}
+#heights button{min-width:44px;height:44px;border:0;padding:0;border-radius:3px;background:none;color:var(--ink);font:inherit;cursor:pointer}#heights button:hover{background:var(--hover)}:is(#tilt,#heights button)[aria-pressed=true]{background:var(--pick);color:var(--onpick)}
+#tilt[hidden],#heights[hidden],.on-green #lift{display:none}.yds,.spot{opacity:1!important} /* shots stay readable behind a rise */
+@media(max-width:760px){#lift{flex-direction:column;align-items:flex-end}#tilt{order:-1}#heights{flex-direction:column;padding:8px 0 0}#heights span{font-size:14px;font-stretch:condensed}.layers #lift{display:none}}
 </style>
 </head>
 <body>
@@ -162,7 +166,8 @@ body:not(.docked) #tools{display:none}
     <button class="sw" id="cards" aria-pressed="false">Keep shot cards open</button>
     <button class="sw" id="rings" aria-pressed="false">Dispersion rings</button>
     </div>
-   </div></div>
+   </div>
+   <div id="lift"><div id="heights" role="group" aria-label="Height of the ground in the tilted view" hidden><span>Height</span></div><button class="float" id="tilt" aria-pressed="false" title="Tilt the map to see the shape of the ground" hidden>3D</button></div></div>
   <div id="map" aria-label="Satellite map"></div>
   <div id="elev-key" hidden><span id="low"></span><span id="tints" role="img" aria-label="Low ground is green, then yellow, tan and brown, and high ground is white"></span><span id="high"></span></div>
   <div id="load" role="status">Loading the map</div>
@@ -191,6 +196,7 @@ body:not(.docked) #tools{display:none}
 <script src="tiers.js"></script>
 <script src="render.js"></script>
 <script src="contour.js"></script>
+<script src="tilt.js"></script>
 <script src="app.js"></script>
 <script>
 if(!window.golfApp){ // the map library or the app did not load or could not start
