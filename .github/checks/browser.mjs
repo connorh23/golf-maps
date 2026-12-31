@@ -328,8 +328,33 @@ async function rounds(){
  await page.close();
  console.log('✓ Rounds');
 }
+// The shots of a round on the map, in a trial run on a phone: presses, the score they make, Undo, a menu change, leaving by the Back button, and the plan afterwards.
+async function shots(){
+ const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Shots: ${e.message}`));
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Shots: timed out waiting for ${what}. Panel: "${await page.$eval('#shotlog',e=>e.textContent).catch(()=>'')}"`)}};
+ const press=async(where,t)=>until(`the button "${t}"`,(w,t)=>{const b=[...document.querySelectorAll(w+' button')].find(b=>(b.getAttribute('aria-label')||b.textContent)===t&&!b.disabled);b?.click();return!!b},where,t);
+ const held=()=>page.evaluate(()=>{const h=Object.values(JSON.parse(localStorage.getItem('rounds')))[0].holes[0];return[h.shots.length,h.score,h.putts,!!h.end].join()}),is=async want=>{const got=await held();if(got!==want)throw Error(`Shots: the hole holds ${got}, not ${want}`)};
+ const still=()=>until('the map to stand still',()=>document.getElementById('load').hidden&&!golfApp.map.isMoving());
+ const tap=async at=>{const[x,y]=await page.evaluate(at=>{const p=golfApp.map.project(at),b=golfApp.map.getContainer().getBoundingClientRect();return[p.x+b.x,p.y+b.y]},at);await page.mouse.click(x,y);await new Promise(r=>setTimeout(r,400))}; // two quick presses would zoom
+ await page.goto(`${base}?try=pro#druids-glen-hole-1`,READY);await until('the hole',()=>window.golfApp?.at().key==='druids-glen/0/1'&&document.querySelectorAll('.spot').length);
+ await page.$eval('#my-rounds',b=>b.click());await press('#rounds','Add a past round');await press('#rounds','Fill in the scorecard');await press('#rounds','Hole 1, add shots on the map');
+ await until('the shot panel',()=>document.querySelector('#shotlog .log-top')&&!document.querySelector('.spot'));await still();
+ await until('the outlines',()=>golfApp.log.onGreen([-122.069038,47.335921])&&golfApp.log.lie([-122.069038,47.335921])==='green');
+ await tap([-122.0680,47.3352]);await is('2,,,false');await tap([-122.069038,47.335921]);await is('2,,,true');
+ await press('#shotlog','Putts: one more');await is('2,4,2,true');
+ await page.select('[aria-label="Change shot 2"]','again');await is('3,5,2,true');await press('#shotlog','Undo');await is('2,4,2,true');
+ const at=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('rounds'))&&Object.values(JSON.parse(localStorage.getItem('rounds')))[0].holes[0].shots[1].at.join()),was=await at();
+ await page.focus('.logspot.on');await page.keyboard.press('ArrowLeft');if(await at()===was)throw Error('Shots: the arrow keys do not move a shot');
+ await press('#shotlog','Next hole');await until('hole 2',()=>golfApp.at().key==='druids-glen/0/2'&&/Hole 2/.test(document.getElementById('shotlog').textContent));
+ await press('#shotlog','Scorecard');await until('the scorecard with the counted score',()=>document.querySelector('#rounds[open] [aria-label="Hole 1, score"]')?.value==='4');
+ await page.focus('#rounds [aria-label="Hole 1, putts"]');await page.keyboard.type('3');await until('the score to follow the putts',()=>document.querySelector('[aria-label="Hole 1, score"]').value==='5');
+ await press('#rounds','Hole 1, 2 shots on the map');await until('its shots again',()=>document.querySelectorAll('.logspot').length===3);
+ await page.evaluate(()=>{location.hash='druids-glen-hole-3'});await until('the plan of another hole once the round is left',()=>golfApp.at().key==='druids-glen/0/3'&&!document.body.classList.contains('logging')&&!document.querySelector('.logspot')&&document.querySelectorAll('.spot').length);
+ await page.close();
+ console.log('\u2713 Shots');
+}
 try{
-  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds},only=process.argv.slice(2); // name some to run just those
+  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots},only=process.argv.slice(2); // name some to run just those
   for(const[name,run]of Object.entries(parts))if(!only.length||only.includes(name))await run();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();
