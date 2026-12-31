@@ -97,6 +97,17 @@ async function visit(size,label){
   await until('the red outline and warning about trees in the way of a shot',()=>golfApp.at().key==='jackson-park-golf-course/0/5'&&document.querySelector('.yds.bad .brief')&&/in the way/.test(document.getElementById('shots').textContent));
   await page.$eval('.yds.bad',b=>b.click());
   await until('the scorecard a pressed shot card opens into',()=>/ ft trees? in the way$/.test(document.querySelector('.yds.open .strip.hit')?.textContent)&&document.querySelectorAll('.yds.open').length===1);
+  // Bent a little more at a time, the drive comes to pass just over a tree.
+  await page.$eval('.yds.open',b=>b.click());
+  const free=()=>page.evaluate(()=>golfApp.trees().find(t=>t.clear&&document.elementFromPoint(t.x,t.y)?.matches('canvas')));
+  let tree;for(let i=0;i<40&&!(tree=await free());i++)await page.$eval('.bend',b=>{b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))});
+  if(!tree)throw Error(`${label}: no tree that a bent drive clears`);
+  await page.mouse.click(tree.x,tree.y);
+  await until('the note about a cleared tree',()=>/^\d+ ft tree.*clears it by about \d+ ft/.test(document.querySelector('.tree-tip')?.textContent));
+  await page.$eval('.tree-tip .dim',b=>b.click());
+  await until('its circle to dim',()=>document.querySelector('.tree-tip .dim').textContent==='Brighten circle'&&JSON.parse(localStorage.getItem('dimmed')).length===1);
+  await page.$eval('.tree-tip .shut',b=>b.click());
+  if(await page.$('.tree-tip'))throw Error(`${label}: the note about a tree does not close`);
   await page.$eval('#cards',b=>b.click());
   await until('every shot card open',()=>document.querySelectorAll('.yds.open').length===document.querySelectorAll('.yds').length);
   await page.reload();
