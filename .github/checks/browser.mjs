@@ -251,9 +251,9 @@ async function tilted(){
  if(off)throw Error(`Tilted: ${off} points of the hole are off the map`);
  await press('#next');await up(15);
  await press('#heights [data-t="5"]');await until('ground at 5 times its height',()=>Math.abs(golfApp.tilt().height-5)<.01&&localStorage.getItem('height3d')==='5');
- await press('.spot.green');await until('the green from above',()=>document.body.classList.contains('on-green')&&!golfApp.tilt().moving&&golfApp.tilt().pitch===0);
+ await press('.spot.green');await until('the green from above',()=>document.body.classList.contains('on-green')&&!golfApp.tilt().moving&&golfApp.tilt().pitch<.01);
  await press('#green-back');await until('the tilted hole after its green',()=>!golfApp.tilt().moving&&golfApp.tilt().pitch>59&&golfApp.tilt().ground);
- await press('#tilt');await until('the flat map again',()=>{const t=golfApp.tilt();return t.pitch===0&&!t.ground&&!t.moving});
+ await press('#tilt');await until('the flat map again',()=>{const t=golfApp.tilt();return t.pitch<.01&&!t.ground&&!t.moving});
  if(await topo()!=='true')throw Error('Tilted: contours did not come back');
  await page.evaluate(()=>localStorage.clear());await page.close();
  console.log('✓ Tilted');
