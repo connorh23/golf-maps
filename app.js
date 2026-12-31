@@ -801,7 +801,7 @@ function drawSlopes(){
 map.on('moveend',drawSlopes);
 const setSlopes=on=>{slopes.on=on;try{localStorage.setItem('slopes',on?'on':'off')}catch{}drawTopo()};
 // Pressing a green fills the view with it, with more arrows and the slope in percent. Moving well away from it, or the button in the bar, ends that.
-let greenView=null,arriving=false;const HOLE_ZOOM=map.getMaxZoom(),GREEN_ZOOM=21.5;
+let greenView=null,arriving=false,cameFrom=null;const HOLE_ZOOM=map.getMaxZoom(),GREEN_ZOOM=21.5;
 const greenAt=p=>hole&&terrainAt()?greensOf().find(g=>inside(p,g)):null;
 // A press while the outlines are still loading counts once they are there.
 let pressed=null;
@@ -810,7 +810,8 @@ function pressGreen(p){
  const g=greenAt(p);if(g)openGreen(g);
 }
 function openGreen(g){
- if(greenView===g)return;closeTree();greenView=g;arriving=true;sheet(false);if(phone.matches)layersPanel(false);map.setMaxZoom(GREEN_ZOOM);document.body.classList.add('on-green');drawGreenBar();fitGreen();
+ if(greenView===g)return;cameFrom=map.isMoving()?null:{center:map.getCenter(),zoom:map.getZoom(),bearing:map.getBearing(),pitch:map.getPitch()}; // where to go back to. None in the middle of a move: then it is the whole hole
+ closeTree();greenView=g;arriving=true;sheet(false);if(phone.matches)layersPanel(false);map.setMaxZoom(GREEN_ZOOM);document.body.classList.add('on-green');drawGreenBar();fitGreen();
 }
 function fitGreen(){
  arriving=true;map.resize();map.stop();const{center,zoom,bearing}=frame(greenView[0],map.getBearing(),GREEN_ZOOM);
@@ -819,7 +820,7 @@ function fitGreen(){
 function closeGreen(back){
  if(!greenView)return;greenView=null;document.body.classList.remove('on-green');drawGreenBar();
  const done=()=>{if(!greenView&&map.getZoom()<=HOLE_ZOOM)map.setMaxZoom(HOLE_ZOOM)};
- if(back&&hole){fitHole(hole);map.once('moveend',done);$('pick').focus({preventScroll:true})}else done();
+ if(back&&hole){if(cameFrom)tilt.back(cameFrom);else fitHole(hole);map.once('moveend',done);$('pick').focus({preventScroll:true})}else done();
  drawSlopes();placeTags();
 }
 map.on('moveend',()=>{

@@ -245,9 +245,10 @@ async function tilted(){
  await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('hinted','1')}catch{}});
  await page.goto(`${base}#the-club-at-snoqualmie-ridge-hole-15`,READY);await until('the hole',()=>golfApp.at().key==='the-club-at-snoqualmie-ridge/0/15'&&document.getElementById('load').hidden&&document.querySelector('.spot.green'));
  if((await page.evaluate(()=>golfApp.tilt())).ground||await topo()!=='true')throw Error('Tilted: the flat view is not as before');
- const view=()=>page.evaluate(()=>golfApp.tilt()),kept=async(what,was)=>{const now=await view(),off=Math.hypot((now.at[0]-was.at[0])*75000,(now.at[1]-was.at[1])*111195);if(off>4||Math.abs(now.zoom-was.zoom)>.05)throw Error(`Tilted: ${what} moved the map by ${off.toFixed(1)} m and ${(now.zoom-was.zoom).toFixed(2)} zoom`)};
+ const view=()=>page.evaluate(()=>golfApp.tilt()),kept=async(what,was)=>{const now=await view(),off=Math.hypot((now.at[0]-was.at[0])*75000,(now.at[1]-was.at[1])*111195);if(off>4||Math.abs(now.zoom-was.zoom)>.05||Math.abs(now.bearing-was.bearing)>.1)throw Error(`Tilted: ${what} moved the map by ${off.toFixed(1)} m and ${(now.zoom-was.zoom).toFixed(2)} zoom`)};
+ const calm=()=>until('the map to stand still',()=>{const t=golfApp.tilt(),k=String([t.at,t.zoom]),n=window.rest?.k===k&&!t.moving?window.rest.n+1:0;window.rest={k,n};return n>8});
  await page.mouse.move(150,300);await page.mouse.down();await page.mouse.move(210,250,{steps:4});await page.mouse.up();await page.$eval('.maplibregl-ctrl-zoom-in',b=>b.click());
- await until('the map to stand still',()=>{const t=golfApp.tilt(),k=String([t.at,t.zoom]),n=window.rest?.k===k&&!t.moving?window.rest.n+1:0;window.rest={k,n};return n>8});
+ await calm();
  const before=await view();await press('#tilt');await up(15);await new Promise(r=>setTimeout(r,600));await kept('turning 3D on',before);
  if(await topo()!=='false')throw Error('Tilted: contours are not off at first');
  await press('#heights [data-t="5"]');await until('ground at 5 times its height',()=>Math.abs(golfApp.tilt().height-5)<.01&&localStorage.getItem('height3d')==='5');await new Promise(r=>setTimeout(r,1500));await kept('changing the height',before);
@@ -255,9 +256,12 @@ async function tilted(){
  await new Promise(r=>setTimeout(r,1500));
  const off=await page.evaluate(()=>{const b=document.getElementById('map').getBoundingClientRect();return[...document.querySelectorAll('.spot')].filter(e=>{const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return x<b.left||x>b.right||y<b.top||y>b.bottom}).length});
  if(off)throw Error(`Tilted: ${off} points of the hole are off the map`);
+ await press('.maplibregl-ctrl-zoom-in');await calm();const near=await view();
  await press('.spot.green');await until('the green from above',()=>document.body.classList.contains('on-green')&&!golfApp.tilt().moving&&golfApp.tilt().pitch<.01);
- await press('#green-back');await until('the tilted hole after its green',()=>!golfApp.tilt().moving&&golfApp.tilt().pitch>59&&golfApp.tilt().ground);
+ await press('#green-back');await until('the tilted hole after its green',()=>!golfApp.tilt().moving&&golfApp.tilt().pitch>59&&golfApp.tilt().ground);await new Promise(r=>setTimeout(r,600));await kept('coming back from the green',near);
  const tilted=await view();await press('#tilt');await until('the flat map again',()=>{const t=golfApp.tilt();return t.pitch<.01&&!t.ground&&!t.moving});await kept('turning 3D off',tilted);
+ await calm();const flat=await view();await press('.spot.green');await until('the green from the flat map',()=>document.body.classList.contains('on-green')&&!golfApp.tilt().moving&&golfApp.tilt().zoom>18);
+ await press('#green-back');await calm();await kept('coming back to the flat map from the green',flat);
  if(await topo()!=='true')throw Error('Tilted: contours did not come back');
  await page.evaluate(()=>localStorage.clear());await page.close();
  console.log('✓ Tilted');
