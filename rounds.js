@@ -16,22 +16,36 @@ const app=golfApp.rounds,MAX={score:20,putts:10,pen:9};
 const NAME='dogleg-rounds';
 let opened=null;
 const db=()=>opened??=new Promise((done,fail)=>{
- const r=indexedDB.open(NAME,1);r.onupgradeneeded=()=>r.result.createObjectStore('rounds',{keyPath:'id'});r.onerror=()=>fail(r.error);
+ const r=indexedDB.open(NAME,2);r.onupgradeneeded=()=>{for(const name of['rounds','marks'])if(!r.result.objectStoreNames.contains(name))r.result.createObjectStore(name,{keyPath:'id'})};r.onerror=()=>fail(r.error);
  r.onsuccess=()=>{const d=r.result;d.onversionchange=()=>{d.close();opened=null};d.onclose=()=>{opened=null};done(d)};
 }).catch(e=>{opened=null;throw e});
-const run=async(mode,what)=>{const t=(await db()).transaction('rounds',mode),r=what(t.objectStore('rounds'));return new Promise((done,fail)=>{t.oncomplete=()=>done(r.result);t.onabort=t.onerror=()=>fail(t.error)})};
+const run=async(mode,what,name='rounds')=>{const t=(await db()).transaction(name,mode),r=what(t.objectStore(name));return new Promise((done,fail)=>{t.oncomplete=()=>done(r.result);t.onabort=t.onerror=()=>fail(t.error)})};
 const tab=()=>JSON.parse(localStorage.getItem('rounds'))||{},keep=change=>{const all=tab();change(all);localStorage.setItem('rounds',JSON.stringify(all))};
-const store=tiers.trying?{all:async()=>Object.values(tab()),put:async r=>keep(a=>{a[r.id]=r}),remove:async id=>keep(a=>{delete a[id]})}
- :{all:()=>run('readonly',s=>s.getAll()),put:r=>run('readwrite',s=>s.put(r)),remove:id=>run('readwrite',s=>s.delete(id))};
+const store=tiers.trying?{all:async()=>Object.values(tab()),put:async r=>keep(a=>{a[r.id]=r}),remove:async id=>keep(a=>{delete a[id]}),marks:async()=>[]}
+ :{all:()=>run('readonly',s=>s.getAll()),put:r=>run('readwrite',s=>s.put(r)),remove:id=>run('readwrite',s=>s.delete(id)),
+  marks:()=>run('readonly',s=>s.getAll(),'marks'),mark:m=>run('readwrite',s=>s.put(m),'marks'),unmark:id=>run('readwrite',s=>s.delete(id),'marks')};
+// The account's side of it is in roundsync.js. A round that is open here is changed in place when news of it arrives, because the scorecard and the map hold on to its holes.
+let current=null; // the round opened last
+const sync=golfRoundSync.make({store:{...store,put:async r=>{
+  const c=current?.id===r.id&&current;if(c&&c!==r){const{holes,...top}=r;if(c.holes.length===holes.length)c.holes.forEach((h,i)=>Object.assign(h,holes[i]));else c.holes=holes;Object.assign(c,top)}
+  await store.put(r)}},live:id=>waiting.get(id)||(going?.id===id?going:null)||(current?.id===id&&shown?current:null),changed:arrived});
+// Rounds came from another device.
+function arrived(ids){
+ if(window.golfShots?.refresh(ids))return;if(!box.open)return;
+ if(box.dataset.at==='list')list();
+ else if(current&&box.dataset.at===current.id&&ids.includes(current.id))tell('This round was changed on another device.',{text:'Show',run:()=>card(current)});
+}
+const mineHere=async()=>{await writing;await sync.ready();return(await store.all()).filter(sync.mine)};
 // Typing changes a round many times a second, so while one write is going only the newest state of each round waits for the next.
-let asked=false,writing=null,failed=false; // failed: the last write did not work
+let asked=false,writing=null,going=null,failed=false; // failed: the last write did not work
 const waiting=new Map();
 function save(r){r.at=Date.now();waiting.set(r.id,r);return writing??=write().finally(()=>{writing=null})}
 async function write(){
  while(waiting.size){
   const[id,r]=waiting.entries().next().value;waiting.delete(id);
-  try{await store.put(r);failed=false;if(!asked){asked=true;navigator.storage?.persist?.().catch(()=>{})}tell()} // asks the browser not to clear this when it runs low on room
+  try{going=r;await store.put(r);failed=false;await sync.saved(r);if(!asked){asked=true;navigator.storage?.persist?.().catch(()=>{})}tell()} // asks the browser not to clear this when it runs low on room
   catch(e){failed=true;console.warn('A round was not saved.',e);tell('This round is not saved. This browser is not letting the site store anything.')}
+  going=null;
  }
 }
 
@@ -91,26 +105,27 @@ function ratingRows(changed=()=>{}){
 // ---- The window ----
 const box=el('dialog',{id:'rounds'});box.setAttribute('aria-labelledby','rounds-title');document.body.append(box);
 box.addEventListener('click',e=>{if(e.target===box)box.close()});
-let line=null,trip=0;
+let line=null,trip=0,shown=false; // shown: the round opened last is still being looked at, here or on the map
 const tell=(text='',again)=>{if(!line?.isConnected)return;line.replaceChildren(text,...(again?[' ',el('button',{type:'button',className:'link',textContent:again.text,onclick:again.run})]:[]))};
 function show(title,body,foot){
  trip++;line=el('p',{className:'say'});line.setAttribute('role','status');
  const head=el('h2',{id:'rounds-title',textContent:title,tabIndex:-1});
- box.replaceChildren(head,...body,el('div',{className:'rounds-foot'},line,...foot));box.scrollTop=0;if(!box.open)box.showModal();head.focus();
+ box.dataset.at='';box.replaceChildren(head,...body,el('div',{className:'rounds-foot'},line,...foot));box.scrollTop=0;if(!box.open)box.showModal();head.focus();
 }
 
 async function list(){
- const me=++trip;let all;await writing;
- try{all=await store.all()}catch(e){console.warn(e);if(me===trip)show('My rounds',[el('p',{textContent:'Your rounds could not be read. This browser is not letting the site store anything.'})],[button('Close',()=>box.close())]);return}
+ const me=++trip;let all;shown=false;
+ try{all=await mineHere()}catch(e){console.warn(e);if(me===trip)show('My rounds',[el('p',{textContent:'Your rounds could not be read. This browser is not letting the site store anything.'})],[button('Close',()=>box.close())]);return}
  if(me!==trip)return;
  all.sort((a,b)=>b.played.localeCompare(a.played)||b.at-a.at);
  const row=r=>{const s=result(r),bad=r.holes.filter(wrong),n=r.holes.length,to=toPar(s.to);
   return el('li',{},el('button',{type:'button',onclick:()=>card(r)},el('span',{},el('b',{textContent:r.name}),el('small',{textContent:[day(r.played),r.tee&&r.tee.name+' tees',s.typed||s.played===n?`${n} holes`:s.played?`${s.played} of ${n} holes scored`:'no scores yet',s.allPutts&&`${s.putts} putts`,bad.length&&`check hole ${bad.map(h=>h.n).join(', ')}`].filter(Boolean).join(', ')})),
    el('span',{className:'total'},el('b',{className:'num',textContent:s.any?s.score:'\u2013'}),el('small',{textContent:to}))))};
  const brief=golfHandicap.brief(all),handicap=el('button',{type:'button',className:'handicap-row',onclick:()=>golfHandicap.open()},el('span',{},el('b',{textContent:'Handicap'}),el('small',{textContent:brief?tiers.on.estimate&&brief[1]==='estimate'?'Estimated, not official':'Official':tiers.on.estimate?'Your official number, and an estimate from your rounds':'Your official number over time'})),el('b',{className:'num',textContent:brief?brief[0]:''}));
- show('My rounds',[handicap,all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft',textContent:'Rounds are saved in this browser.'})],
-  [button('Close',()=>box.close()),button('Add a past round',()=>{if(tiers.roundsFull(all.length))box.close();else add()},'main')]);
+ show('My rounds',[handicap,all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft kept-in',textContent:sync.say()})],
+  [button('Close',()=>box.close()),button('Add a past round',()=>{if(tiers.roundsFull(all.length))box.close();else add()},'main')]);box.dataset.at='list';
 }
+addEventListener('rounds-synced',()=>{const e=box.querySelector('.kept-in');if(e)e.textContent=sync.say()});
 
 // ---- A new past round ----
 const field=(name,input)=>el('label',{},el('span',{textContent:name}),input);
@@ -155,17 +170,18 @@ function add(kept,note){ // kept: what stays filled in for the next of several r
   if(!quick){card(r,'',true);save(r);return}
   const stay={course:course.value,date:date.value,first:first.value,then:then.value,tee:tee.value,name:called,par:par.value,rating};go.disabled=more.disabled=true;await save(r);if(failed)return go.disabled=more.disabled=false;
   if(!another)return list();
-  const n=(await store.all()).length;if(tiers.roundsFull(n)){box.close();return}
+  const n=(await mineHere()).length;if(tiers.roundsFull(n)){box.close();return}
   add(stay,`Saved ${r.total} at ${r.name}, ${day(r.played)}.`);
  }
  total.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();make(true)}};
  show('Add a past round',[way,el('div',{className:'rounds-form'},field('Course',course),nameRow,known,field('Date',date),field('Holes',first),thenRow,teeRow,totalRow,parRow,...ratings.rows)],[button('Back',list),more,go]);
  const fresh=!!kept;load();if(note){tell(note)}if(fresh)date.focus();
- store.all().then(l=>{before=l.filter(r=>!r.course).sort((a,b)=>b.at-a.at);known.replaceChildren(...[...new Set(before.map(r=>r.name))].map(value=>el('option',{value})))},()=>{});
+ mineHere().then(l=>{before=l.filter(r=>!r.course).sort((a,b)=>b.at-a.at);known.replaceChildren(...[...new Set(before.map(r=>r.name))].map(value=>el('option',{value})))},()=>{});
 }
 
 // ---- The scorecard ----
 function card(r,note,fresh){
+ current=r;shown=true;
  const nines=r.holes.length>9?[r.holes.slice(0,9),r.holes.slice(9)]:[r.holes],rows=new Map(),several=new Set(r.holes.map(h=>h.k)).size>1||new Set(r.holes.map(h=>h.k+'/'+h.n)).size<r.holes.length;
  const boxes=[]; // the inputs by column, to go down one
  const touched=h=>{h.at=Date.now();draw();save(r)};
@@ -210,8 +226,8 @@ function card(r,note,fresh){
  const ratings=ratingRows(()=>{const v=ratings.get();if(v!==undefined){r.rating=v;save(r)}});ratings.draw(null,r.rating||null);
  const table=el('table',{},el('thead',{},el('tr',{},...[r.course?'Shots':'Hole','Score','','Putts','Pen.'].map(t=>el(t?'th':'td',{textContent:t,...(t?{scope:'col'}:{})})))),body);
  show(r.name,[el('div',{className:'rounds-form two'},field('Date',date),teeRow,totalRow,parRow,...ratings.rows),totalSay,all,holes],[
-  button('Delete',async()=>{try{await writing;await store.remove(r.id)}catch(e){console.warn(e);tell('The round could not be deleted.');return}await list();tell('Round deleted.',{text:'Undo',run:async()=>{await save(r);list()}})},'danger'),button('Done',list,'main')]);
- holes.append(...(r.course?[el('p',{className:'soft',textContent:'Press a hole number to put its shots on the map.'})]:[]),table,warn);draw();if(note)tell(note);if(fresh)boxes.score[0].focus();
+  button('Delete',async()=>{try{await writing;shown=false;await store.remove(r.id);await sync.removed(r.id)}catch(e){console.warn(e);tell('The round could not be deleted.');return}await list();tell('Round deleted.',{text:'Undo',run:async()=>{await save(r);list()}})},'danger'),button('Done',list,'main')]);
+ holes.append(...(r.course?[el('p',{className:'soft',textContent:'Press a hole number to put its shots on the map.'})]:[]),table,warn);draw();box.dataset.at=r.id;if(note)tell(note);if(fresh)boxes.score[0].focus();
  if(!r.course)return;
  const me=trip,oneSet=r.holes.every(h=>h.k===r.holes[0].k);app.load(r.course).then(c=>{ // the tees can only be changed while the course's file is there
   if(me!==trip)return;const l=teesOf(c,r.holes[0].k),rate=()=>ratings.draw(oneSet?l.find(t=>t.id===r.tee?.id):null,r.rating||null);rate();if(!l.length)return;
@@ -226,6 +242,6 @@ async function fill(rounds,who){
  let n=0;for(const r of rounds)try{const c=await app.load(r.course),k=r.holes[0].k,g=r.holes.every(h=>h.k===k)&&asRating(teesOf(c,k).find(t=>t.id===r.tee?.id),who);if(g){r.rating=g;await save(r);n++}}catch{}
  return n;
 }
-const kit={el,button,field,day,today,show,tell,list,fill,rounds:async()=>{await writing;return store.all()}}; // for handicap.js
-window.golfRounds={open:list,card,result,kit,save,tally,get saving(){return!!writing}}; // saving: for the site checks
+const kit={el,button,field,day,today,show,tell,list,fill,rounds:mineHere}; // for handicap.js
+window.golfRounds={open:()=>{sync.soon(0);return list()},sync:sync.sync,kept:mineHere,card,result,kit,save,tally,get saving(){return!!writing}}; // saving: for the site checks
 }

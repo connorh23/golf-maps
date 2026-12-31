@@ -1,6 +1,7 @@
 // The shots of a round, hole by hole, on the map. Used to enter past rounds and to put any round right afterwards. rounds.js opens it, and app.js loads both together.
 //
 // A shot is where it was played from: {at,club,lie,own,src}. at: [lng,lat]. own: the player picked the lie, so moving the shot leaves it. src: how it was entered.
+// Shots marked while playing also have t, the time in seconds, acc, how exact the phone's place was in meters, and guess: true while the player has not confirmed one that was found automatically.
 // It ends where the next one starts. The last one ends at the hole's `end`, where the ball came to rest on the green, or in the middle of the green until that is known.
 {
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
@@ -27,6 +28,8 @@ async function open(round,index){
 }
 function clear(){for(const m of[...marks,...tags])m.remove();marks=[];tags=[];map.getSource('log')?.setData({type:'FeatureCollection',features:[]})}
 function close(){trip++;clear();panel?.remove();panel=null}
+// The round was changed on another device while it is on the map. Says whether it is this one.
+function refresh(ids){if(!panel||!ids.includes(r.id))return false;past=[];sel=Math.min(sel,H().shots.length-1);draw();say('This round was changed on another device.');return true}
 function leave(note){close();app.log.stop();golfRounds.card(r,note)}
 
 // Every change goes through here, so that Undo can take it back.
@@ -92,5 +95,5 @@ function draw(){
  if(focus)[...panel.querySelectorAll('[aria-label]')].find(e=>e.getAttribute('aria-label')===focus)?.focus({preventScroll:true});
  panel.querySelector('.log-shots [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
-window.golfShots={open};
+window.golfShots={refresh,open};
 }

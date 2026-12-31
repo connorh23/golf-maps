@@ -17,7 +17,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `cloud.js`: the app's side of the server, used only on Cloudflare
 - `server/`: the server, and how it gets to Cloudflare
 - `sync.js`: keeps clubs, plans, settings and favorites in the player's account
-- `rounds.js`, `shots.js`, `handicap.js`, `rounds.css`: My rounds, the scorecards of rounds played and their shots on the map, kept in the browser's own database. A round can be hole by hole or just a total, also on a course that is not here. They load when the window is first opened
+- `rounds.js`, `shots.js`, `handicap.js`, `roundsync.js`, `rounds.css`: My rounds, the scorecards of rounds played and their shots on the map, kept in the browser's own database and, where the site has a server, in the account of whoever is signed in. A round can be hole by hole or just a total, also on a course that is not here. They load when the window is first opened
 - `vendor/maplibre-gl-4.7.1/`: the map library, unchanged from npm, so the map does not depend on another site to start
 
 ## Accounts

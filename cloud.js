@@ -22,6 +22,9 @@ const cloud=golfLimits.api?(()=>{
     await must(await call('POST','items',JSON.stringify(Clerk.user.unsafeMetadata||{})));return must(await call('GET','items'));
    },
    patch:async changes=>must(await call('PATCH','items',JSON.stringify(changes)))},
+  // For roundsync.js. save answers {rev}, or {error, round} when the account keeps something else.
+  rounds:{read:async since=>must(await call('GET',`rounds?since=${since}`)),drop:async id=>must(await call('DELETE',`rounds/${id}`)),
+   save:async(id,r)=>{const a=await call('PUT',`rounds/${id}`,JSON.stringify(r));return a.status===409||a.status===403?a.json():must(a)}},
   everything:async()=>must(await call('GET','data')),
   // The payments stop first, and nothing else happens if that fails. Then Clerk, because it can refuse. The token still proves who this was for a minute after that.
   async remove(){

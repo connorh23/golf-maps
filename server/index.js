@@ -97,6 +97,36 @@ async function saveItems(request, env, user, first) {
   return reply({ ok: true, refused });
 }
 
+// ---- Rounds played: GET /api/rounds?since=<rev>, PUT and DELETE /api/rounds/<id> ----
+// Every change takes the player's next number, so asking for what came after the last number seen gives exactly the changes from other devices.
+const ROUND_ID = /^[a-z0-9-]{8,40}$/, MAX_ROUND = 16_000, MAX_ROUNDS = 5000, PAGE = 200;
+const NEXT = '(SELECT COALESCE(MAX(rev), 0) + 1 FROM rounds WHERE user_id = ?1)';
+const roundRow = (env, user, id) => env.DB.prepare('SELECT id, rev, gone, data FROM rounds WHERE user_id = ? AND id = ?').bind(user, id).first();
+async function readRounds(env, user, since) {
+  const { results } = await env.DB.prepare('SELECT id, rev, gone, data FROM rounds WHERE user_id = ? AND rev > ? ORDER BY rev LIMIT ?').bind(user, since, PAGE).all();
+  return reply({ rounds: results, more: results.length === PAGE });
+}
+// base: the number of the change this one was made on, or 0 for a new round. If the round has changed since, nothing is saved and the answer holds what is there now, for the app to put the two together.
+async function saveRound(request, env, user, id) {
+  const text = await request.text(); if (text.length > MAX_ROUND + 1000) return fail(413, 'too-big');
+  let r; try { r = JSON.parse(text); } catch { return fail(400, 'json'); }
+  if (!(r && Number.isInteger(r.base) && r.base >= 0 && typeof r.data === 'string' && r.data && r.data.length <= MAX_ROUND && /^\d{4}-\d\d-\d\d$/.test(r.played) && (r.course === null || /^[a-z0-9-]{1,100}$/.test(r.course)))) return fail(400, 'round');
+  const was = await roundRow(env, user, id); if ((was?.rev ?? 0) !== r.base) return was ? reply({ error: 'changed', round: was }, 409) : fail(400, 'base');
+  if (!was || was.gone) {
+    const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM rounds WHERE user_id = ? AND gone = 0').bind(user).first();
+    if (n >= MAX_ROUNDS) return fail(403, 'rounds-full');
+    if (switches(env).limits && n >= L.rounds.free && !await hasPro(env, user)) return fail(403, 'rounds-full');
+  }
+  const saved = await env.DB.prepare(`INSERT INTO rounds (user_id, id, course, played, done, rev, at, gone, data) VALUES (?1, ?2, ?3, ?4, ?5, ${NEXT}, ?6, 0, ?7)
+    ON CONFLICT DO UPDATE SET course = excluded.course, played = excluded.played, done = excluded.done, rev = excluded.rev, at = excluded.at, gone = 0, data = excluded.data WHERE rounds.rev = ?8 RETURNING rev`)
+    .bind(user, id, r.course, r.played, r.done === false ? 0 : 1, now(), r.data, r.base).first();
+  return saved ? reply({ rev: saved.rev }) : reply({ error: 'changed', round: await roundRow(env, user, id) }, 409); // another device was a moment earlier
+}
+async function dropRound(env, user, id) {
+  const row = await env.DB.prepare(`UPDATE rounds SET gone = 1, data = '', rev = ${NEXT}, at = ?3 WHERE user_id = ?1 AND id = ?2 RETURNING rev`).bind(user, id, now()).first();
+  return reply({ rev: row?.rev ?? 0 });
+}
+
 // ---- Payments ----
 const stripe = env => new Stripe(env.STRIPE_SECRET_KEY, { httpClient: Stripe.createFetchHttpClient(), ...(env.STRIPE_TEST_HOST ? { host: env.STRIPE_TEST_HOST, port: env.STRIPE_TEST_PORT, protocol: 'http' } : {}) });
 const customerOf = async (env, user) => (await env.DB.prepare("SELECT customer_id FROM entitlements WHERE user_id = ? AND source = 'stripe'").bind(user).first())?.customer_id;
@@ -177,7 +207,7 @@ async function stopPaying(env, user) {
 // Stops the payments first, then removes what we hold.
 async function forget(env, user) {
   await stopPaying(env, user);
-  await env.DB.batch(['items', 'entitlements', 'players', 'checkouts'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user)));
+  await env.DB.batch(['items', 'rounds', 'entitlements', 'players', 'checkouts'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user)));
   return reply({ ok: true });
 }
 // The app calls DELETE /api/data itself. This message from Clerk covers accounts deleted in other ways.
@@ -194,14 +224,20 @@ async function api(request, env, url) {
   if (route === 'POST /api/clerk-webhook') return !env.CLERK_WEBHOOK_SECRET ? fail(503, 'not-set-up') : clerkHook(request, env);
   const user = await whoIs(request, env);
   if (!user) return fail(401, 'sign-in');
+  const round = /^\/api\/rounds\/([^/]+)$/.exec(url.pathname)?.[1];
+  if (round) {
+    if (!ROUND_ID.test(round)) return fail(400, 'round');
+    return request.method === 'PUT' ? saveRound(request, env, user, round) : request.method === 'DELETE' ? dropRound(env, user, round) : fail(405, 'method');
+  }
   switch (route) {
+    case 'GET /api/rounds': return readRounds(env, user, Math.max(0, parseInt(url.searchParams.get('since')) || 0));
     case 'GET /api/me': return me(env, user, url.searchParams.has('paid'));
     case 'GET /api/items': return readItems(env, user);
     case 'PATCH /api/items': return saveItems(request, env, user, false);
     case 'POST /api/items': return saveItems(request, env, user, true); // the one-time copy from Clerk
     case 'GET /api/data': { // everything the database holds about this player
-      const [items, pro] = await env.DB.batch([env.DB.prepare('SELECT key, value FROM items WHERE user_id = ?').bind(user), env.DB.prepare('SELECT source, status, pro_until FROM entitlements WHERE user_id = ?').bind(user)]);
-      return reply({ items: Object.fromEntries(items.results.map(r => [r.key, r.value])), pro: pro.results });
+      const [items, pro, rounds] = await env.DB.batch([env.DB.prepare('SELECT key, value FROM items WHERE user_id = ?').bind(user), env.DB.prepare('SELECT source, status, pro_until FROM entitlements WHERE user_id = ?').bind(user), env.DB.prepare('SELECT id, course, played, data FROM rounds WHERE user_id = ? AND gone = 0 ORDER BY played').bind(user)]);
+      return reply({ items: Object.fromEntries(items.results.map(r => [r.key, r.value])), pro: pro.results, rounds: rounds.results });
     }
     case 'DELETE /api/data': return forget(env, user);
     case 'POST /api/checkout': return checkout(request, env, user, url.origin);
