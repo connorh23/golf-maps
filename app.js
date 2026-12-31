@@ -230,7 +230,7 @@ function placePoints(){
    m=new maplibregl.Marker({element:b,draggable:true}).setLngLat(where()).addTo(map);movers.set(t,m);
    if(!tee)b.title='Drag to move';
    let dragged=false;b.addEventListener('pointerdown',()=>{dragged=false});m.on('dragstart',()=>{dragged=true});
-   b.onclick=()=>{const g=!tee&&!dragged&&!greenView&&greenAt(t.at);dragged=false;if(g)openGreen(g)};
+   b.onclick=()=>{if(!tee&&!dragged)pressGreen(t.at);dragged=false};
    const moved=()=>{const p=m.getLngLat(),at=[p.lng,p.lat];if(tee)plan.tee=at;else{clearTimeout(ringTimer);aimed=t;movePoint(t,at,was||=moveStart(t))}
     plan.moved=true;plans.set(key,plan);measure();if(!tee)showArcs(starts()[plan.pts.indexOf(t)],at)};
    m.on('drag',moved);m.on('dragend',()=>{was=null;aim(null);hideArcs(2500);if(tee)stopPlacing()});
@@ -761,6 +761,12 @@ const setSlopes=on=>{slopes.on=on;try{localStorage.setItem('slopes',on?'on':'off
 // Pressing a green fills the view with it, with more arrows and the slope in percent. Moving well away from it, or the button in the bar, ends that.
 let greenView=null,arriving=false;const HOLE_ZOOM=map.getMaxZoom(),GREEN_ZOOM=21.5;
 const greenAt=p=>hole&&terrainAt()?greensOf().find(g=>inside(p,g)):null;
+// A press while the outlines are still loading counts once they are there.
+let pressed=null;
+function pressGreen(p){
+ pressed=null;if(!hole||placing||greenView)return;if(!features.length){pressed={key:planKey(),p};return}
+ const g=greenAt(p);if(g)openGreen(g);
+}
 function openGreen(g){
  if(greenView===g)return;greenView=g;arriving=true;sheet(false);if(phone.matches)layersPanel(false);map.setMaxZoom(GREEN_ZOOM);document.body.classList.add('on-green');drawGreenBar();fitGreen();
 }
@@ -1133,7 +1139,7 @@ async function go(id,k=0,n,replace){
  try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});drawSlopes();
   fairways=g.features.filter(f=>f.properties.k==='fairway').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
   if(hole&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}
-  drawArt()}}catch{if(me===loads)oops('The outlines for this course did not load.',reopen)}
+  drawArt();if(hole&&pressed?.key===planKey())pressGreen(pressed.p)}}catch{if(me===loads)oops('The outlines for this course did not load.',reopen)}
 }
 const place=()=>location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);
 function route(){const m=place();go(m?.[1],m?.[2]?m[2]-1:0,m?.[3],true)}
@@ -1249,7 +1255,7 @@ $('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',ke
 $('tee').onchange=e=>pickTee(e.target.value);
 addEventListener('keydown',e=>{if(e.key==='Escape')stopPlacing()});
 map.on('click',e=>{if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
- const g=!placing&&!greenView&&greenAt(e.lngLat.toArray());if(g)openGreen(g)});
+ pressGreen(e.lngLat.toArray())});
 $('green-back').onclick=()=>closeGreen(true);$('green-on').onclick=()=>setSlopes(true);$('slopes').onclick=()=>setSlopes(!slopes.on);
 $('plays').onclick=()=>{playsLike=!playsLike;try{localStorage.setItem('playsLike',playsLike)}catch{}hideArcs();if(plan)measure()};
 $('elev').onclick=()=>setElev({on:!elev.on});
