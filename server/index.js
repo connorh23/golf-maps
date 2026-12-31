@@ -101,25 +101,56 @@ async function saveItems(request, env, user, first) {
 const stripe = env => new Stripe(env.STRIPE_SECRET_KEY, { httpClient: Stripe.createFetchHttpClient(), ...(env.STRIPE_TEST_HOST ? { host: env.STRIPE_TEST_HOST, port: env.STRIPE_TEST_PORT, protocol: 'http' } : {}) });
 const customerOf = async (env, user) => (await env.DB.prepare("SELECT customer_id FROM entitlements WHERE user_id = ? AND source = 'stripe'").bind(user).first())?.customer_id;
 
-async function checkout(env, user, home) {
+// Keeps what Stripe says about a subscription. An old, ended one can't switch off a new one, and an ended one never brings back a deleted player.
+function record(env, sub, user) {
+  if (!['active', 'trialing', 'past_due'].includes(sub.status)) return env.DB.prepare("UPDATE entitlements SET status = ?1, pro_until = 0 WHERE user_id = ?2 AND source = 'stripe' AND ref = ?3").bind(sub.status, user, sub.id);
+  const until = Math.max(...sub.items.data.map(i => i.current_period_end)), customer = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
+  return env.DB.prepare(`INSERT INTO entitlements (user_id, source, status, pro_until, customer_id, ref) VALUES (?1, 'stripe', ?2, ?3, ?4, ?5)
+    ON CONFLICT DO UPDATE SET status = excluded.status, pro_until = excluded.pro_until, customer_id = excluded.customer_id, ref = excluded.ref
+    WHERE excluded.ref = entitlements.ref OR excluded.pro_until > entitlements.pro_until`).bind(user, sub.status, until, customer, sub.id);
+}
+// Looks at the last payment page this player was given, without waiting for Stripe's message. One that was paid counts now. One still open is closed when `shut` is set, so two can't both be paid.
+async function settle(env, user, shut) {
+  if (!env.STRIPE_SECRET_KEY) return;
+  const id = (await env.DB.prepare('SELECT session_id FROM checkouts WHERE user_id = ?').bind(user).first())?.session_id; if (!id) return;
+  let session = await stripe(env).checkout.sessions.retrieve(id);
+  if (session.status === 'open' && shut) try { session = await stripe(env).checkout.sessions.expire(id); } catch { session = await stripe(env).checkout.sessions.retrieve(id); if (session.status === 'open') throw Error('The last payment page could not be closed'); } // paid a moment ago
+  if (session.status !== 'complete' || !session.subscription) return;
+  await record(env, await stripe(env).subscriptions.retrieve(typeof session.subscription === 'string' ? session.subscription : session.subscription.id), user).run();
+}
+
+// every: 'year' or 'month'
+async function checkout(request, env, user, home) {
+  const { every = 'year' } = await request.json().catch(() => ({}));
+  if (every !== 'year' && every !== 'month') return fail(400, 'every');
   if (await proUntil(env, user) > now()) return fail(409, 'already-pro'); // never sell someone a second subscription
   if (env.TRIAL_PAY === '1') {
-    await env.DB.prepare("INSERT INTO entitlements (user_id, source, status, pro_until) VALUES (?1, 'trial', 'active', ?2) ON CONFLICT DO UPDATE SET pro_until = excluded.pro_until").bind(user, now() + 86400).run();
+    await env.DB.prepare("INSERT INTO entitlements (user_id, source, status, pro_until) VALUES (?1, 'trial', 'active', ?2) ON CONFLICT DO UPDATE SET status = 'active', pro_until = excluded.pro_until").bind(user, now() + 86400).run();
     return reply({ url: home + '/?pro=welcome' });
   }
-  if (!env.STRIPE_SECRET_KEY) return fail(503, 'not-on-sale');
+  const price = every === 'month' ? env.STRIPE_PRICE_MONTH : env.STRIPE_PRICE;
+  if (!env.STRIPE_SECRET_KEY || !price) return fail(503, 'not-on-sale');
+  await settle(env, user, true);
+  if (await proUntil(env, user) > now()) return fail(409, 'already-pro');
   const customer = await customerOf(env, user);
   const session = await stripe(env).checkout.sessions.create({
-    mode: 'subscription', line_items: [{ price: env.STRIPE_PRICE, quantity: 1 }], client_reference_id: user,
+    mode: 'subscription', line_items: [{ price, quantity: 1 }], client_reference_id: user,
     ...(customer ? { customer } : {}), subscription_data: { metadata: { user_id: user } },
-    success_url: `${home}/?pro=welcome`, cancel_url: home,
+    success_url: `${home}/?pro=welcome`, cancel_url: `${home}/?pro=cancelled`,
   });
+  await env.DB.prepare('INSERT INTO checkouts (user_id, session_id, at) VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET session_id = excluded.session_id, at = excluded.at').bind(user, session.id, now()).run();
   return reply({ url: session.url });
+}
+// Who has Pro. `ended`: they had it once. `billing`: there is a Stripe page to manage it on. paid: they are back from paying.
+async function me(env, user, paid) {
+  if (paid) try { await settle(env, user); } catch (e) { console.error(JSON.stringify({ path: '/api/me', error: String(e?.message ?? e) })); } // Stripe's own message is still coming
+  const { t, n, c } = await env.DB.prepare('SELECT MAX(pro_until) AS t, COUNT(*) AS n, MAX(customer_id) AS c FROM entitlements WHERE user_id = ?').bind(user).first(), pro = (t ?? 0) + GRACE >= now();
+  return reply({ pro, until: t || null, ended: n > 0 && !pro, billing: !!c });
 }
 async function portal(env, user, home) {
   const customer = await customerOf(env, user);
   if (!customer) return fail(404, 'no-subscription');
-  return reply({ url: (await stripe(env).billingPortal.sessions.create({ customer, return_url: home })).url });
+  return reply({ url: (await stripe(env).billingPortal.sessions.create({ customer, return_url: `${home}/?pro=billing` })).url });
 }
 // Messages can come twice or out of order, so the message only says "look again": the subscription is always read fresh from Stripe.
 async function stripeHook(request, env) {
@@ -129,24 +160,24 @@ async function stripeHook(request, env) {
   if (await env.DB.prepare('SELECT 1 FROM events WHERE id = ?').bind(event.id).first()) return reply({ ok: true, repeat: true });
   const sub = await stripe(env).subscriptions.retrieve(event.data.object.id), user = sub.metadata.user_id;
   if (!user) return reply({ ok: true });
-  const live = ['active', 'trialing', 'past_due'].includes(sub.status);
-  const until = Math.max(...sub.items.data.map(i => i.current_period_end));
-  const customer = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
   await env.DB.batch([ // both or neither, so a failure is retried by Stripe
-    live // an old, ended subscription can't switch off a new one, and an ended one never brings back a deleted player
-      ? env.DB.prepare(`INSERT INTO entitlements (user_id, source, status, pro_until, customer_id, ref) VALUES (?1, 'stripe', ?2, ?3, ?4, ?5)
-          ON CONFLICT DO UPDATE SET status = excluded.status, pro_until = excluded.pro_until, customer_id = excluded.customer_id, ref = excluded.ref
-          WHERE excluded.ref = entitlements.ref OR excluded.pro_until > entitlements.pro_until`).bind(user, sub.status, until, customer, sub.id)
-      : env.DB.prepare("UPDATE entitlements SET status = ?1, pro_until = 0 WHERE user_id = ?2 AND source = 'stripe' AND ref = ?3").bind(sub.status, user, sub.id),
+    record(env, sub, user),
     env.DB.prepare('INSERT OR IGNORE INTO events (id, at) VALUES (?, ?)').bind(event.id, now()),
   ]);
   return reply({ ok: true });
 }
+// Ends the subscription at Stripe. An error means it may still be running.
+async function stopPaying(env, user) {
+  await settle(env, user, true);
+  const row = await env.DB.prepare("SELECT ref, status FROM entitlements WHERE user_id = ? AND source = 'stripe'").bind(user).first();
+  if (!row?.ref || row.status === 'canceled') return;
+  try { await stripe(env).subscriptions.cancel(row.ref); } catch (e) { if (e?.code !== 'resource_missing') throw e; }
+  await env.DB.prepare("UPDATE entitlements SET status = 'canceled', pro_until = 0 WHERE user_id = ?1 AND source = 'stripe' AND ref = ?2").bind(user, row.ref).run();
+}
 // Stops the payments first, then removes what we hold.
 async function forget(env, user) {
-  const row = await env.DB.prepare("SELECT ref, status FROM entitlements WHERE user_id = ? AND source = 'stripe'").bind(user).first();
-  if (row?.ref && row.status !== 'canceled') try { await stripe(env).subscriptions.cancel(row.ref); } catch (e) { if (e?.code !== 'resource_missing') throw e; }
-  await env.DB.batch(['items', 'entitlements', 'players'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user)));
+  await stopPaying(env, user);
+  await env.DB.batch(['items', 'entitlements', 'players', 'checkouts'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user)));
   return reply({ ok: true });
 }
 // The app calls DELETE /api/data itself. This message from Clerk covers accounts deleted in other ways.
@@ -164,7 +195,7 @@ async function api(request, env, url) {
   const user = await whoIs(request, env);
   if (!user) return fail(401, 'sign-in');
   switch (route) {
-    case 'GET /api/me': { const t = await proUntil(env, user); return reply({ pro: t + GRACE >= now(), until: t || null }); }
+    case 'GET /api/me': return me(env, user, url.searchParams.has('paid'));
     case 'GET /api/items': return readItems(env, user);
     case 'PATCH /api/items': return saveItems(request, env, user, false);
     case 'POST /api/items': return saveItems(request, env, user, true); // the one-time copy from Clerk
@@ -173,7 +204,11 @@ async function api(request, env, url) {
       return reply({ items: Object.fromEntries(items.results.map(r => [r.key, r.value])), pro: pro.results });
     }
     case 'DELETE /api/data': return forget(env, user);
-    case 'POST /api/checkout': return checkout(env, user, url.origin);
+    case 'POST /api/checkout': return checkout(request, env, user, url.origin);
+    case 'POST /api/stop': await stopPaying(env, user); return reply({ ok: true }); // the first step of deleting an account
+    case 'POST /api/trial-end': // staging only, to try out what happens when Pro ends
+      if (env.TRIAL_PAY !== '1') return fail(404, 'not-found');
+      await env.DB.prepare("UPDATE entitlements SET status = 'ended', pro_until = 0 WHERE user_id = ? AND source = 'trial'").bind(user).run(); return reply({ ok: true });
     case 'POST /api/portal': return portal(env, user, url.origin);
   }
   return fail(404, 'not-found');

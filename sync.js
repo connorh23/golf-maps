@@ -113,7 +113,7 @@ async function sync(){
 const soon=(ms=1200)=>{clearTimeout(timer);timer=setTimeout(()=>{const c=user&&changed();if(c&&c!==left)sync()},ms)};
 for(const e of['click','change','keyup','pointerup'])addEventListener(e,()=>{if(user)soon()},true); // app.js has just saved whatever this changed
 document.addEventListener('visibilitychange',()=>{if(!user)return;if(document.hidden)soon(0);else if(Date.now()-last>30000)sync()});
-// For the Your data page.
+// For the Account page.
 const count=()=>{const k=Object.keys(readLocal()),n=t=>k.filter(x=>x.startsWith(t)).length,plans=n('plan.'),favorites=n('fav.'),clubs=k.includes('bag'),names=[plans&&`${plans} plan${plans===1?'':'s'}`,favorites&&`${favorites} favorite${favorites===1?'':'s'}`,clubs&&'your clubs'].filter(Boolean);
  return{plans,favorites,clubs,total:plans+favorites+clubs,text:names.length>1?names.slice(0,-1).join(', ')+' and '+names.at(-1):names[0]||''}};
 // Changes the account did not have after the last sync, whoever was signed in.
