@@ -67,6 +67,7 @@
 {"id":"tacoma-country-golf-club","name":"Tacoma Country & Golf Club","city":"Lakewood","bbox":[-122.54433,47.12776,-122.52672,47.13986],"holes":0},
 {"id":"tam-oshanter-golf-country-club","name":"Tam o'Shanter Golf & Country Club","city":"Bellevue","bbox":[-122.09983,47.6217,-122.09384,47.62898],"holes":0},
 {"id":"tapps-island-golf-course","name":"Tapps Island Golf Course","city":"Lake Tapps","bbox":[-122.16779,47.22645,-122.15113,47.23282],"holes":9},
+{"id":"washelli-test-course","name":"Test Course (Washelli)","city":"Seattle","bbox":[-122.3495,47.70848,-122.34494,47.7195],"holes":9},
 {"id":"tolt-golf-club","name":"Tolt Golf Club","city":"Near Carnation","bbox":[-121.93358,47.62231,-121.91722,47.6293],"holes":18},
 {"id":"twin-lakes-country-club","name":"Twin Lakes Country Club","city":"Federal Way","bbox":[-122.38602,47.30917,-122.36834,47.32302],"holes":18},
 {"id":"twin-rivers-golf-course","name":"Twin Rivers Golf Course","city":"Fall City","bbox":[-121.88994,47.55779,-121.87456,47.56743],"holes":18},
