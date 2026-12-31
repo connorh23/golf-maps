@@ -1256,7 +1256,7 @@ addEventListener('account-note',e=>{const{text,kind}=e.detail;$('sync-note').tex
 async function openRounds(){
  drawer(false);
  const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
- try{if(!window.golfRounds)await Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),load(el('script',{src:'rounds.js'})),load(el('script',{src:'shots.js'}))])}catch{oops('Your rounds did not open. Check your connection.',openRounds);return}
+ try{if(!window.golfRounds)await Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),load(el('script',{src:'rounds.js'})),load(el('script',{src:'shots.js'})),load(el('script',{src:'handicap.js'}))])}catch{oops('Your rounds did not open. Check your connection.',openRounds);return}
  golfRounds.open();
 }
 $('my-rounds').hidden=!tiers.on.rounds;$('my-rounds').onclick=()=>{if(courses.length)openRounds()};

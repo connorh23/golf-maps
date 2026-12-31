@@ -6,6 +6,7 @@ globalThis.golfLimits={
   prompts:false, // the small notes that suggest an account
   data:false,    // the Account page, and the question about what to keep after signing out
   rounds:false,  // My rounds: scorecards of rounds played. Being built, so it is only on in staging and trial runs
+  estimate:false, // a handicap worked out from the rounds in My rounds. Only for staging, not even for trial runs, until a lawyer has said that it may be public
   pro:false,     // everything that needs a paid tier to exist: terrain and clubs for Pro only, and one course at a time for everyone else. Needs `checkout`.
  },
  plans:{guest:3,free:18,pro:Infinity},
