@@ -94,7 +94,7 @@ function pickLight(pts,trees){
  return at*Math.PI/180;
 }
 
-// view: {lon, lat, bearing, w, h (metres), px (pixels per metre), img: photo bounds, relief: 0 to 3}. features: outlines from geo/<id>.json. hole: from courses.json
+// view: {lon, lat, bearing, w, h (metres), px (pixels per metre), img: photo bounds, relief: 0 to 3, stand: leave the trees out and list them in `upright` as x, y, height, tint}. features: outlines from geo/<id>.json. hole: from courses.json
 async function render(id,view,features,hole){
  const[s,pic]=await Promise.all([load(id),photo(id,view.img)]);if(!stamps){makeStamps();makeTiles()}
  const{w,h,px}=view,relief=view.relief??1,b=view.bearing*Math.PI/180,cb=Math.cos(b),sb=Math.sin(b);
@@ -224,10 +224,11 @@ async function render(id,view,features,hole){
  reset(g);g.globalAlpha=.46;g.drawImage(sh,0,0,OW,OH);g.globalAlpha=1;
  for(const v of homes){g.save();place(g);trace(g,[v.r]);g.fillStyle='#8d867c';g.fill();g.clip();g.globalAlpha=.85;drawPhoto(g,px);place(g);const o=off(sx,sy);g.translate(...o);trace(g,[v.r]);g.strokeStyle='#fff6e6';g.globalAlpha=.4;g.lineWidth=1;g.stroke();g.restore()}
  reset(g);const turn=sun+Math.PI*.75,tc=Math.cos(turn),ts=Math.sin(turn); // tree pictures are lit from the top left; turn them to face this hole's light
- for(const t of trees.sort((a,b)=>a[2]-b[2])){
+ const upright=[];for(const t of trees.sort((a,b)=>a[2]-b[2])){
   const[x,y]=scr(t[0],t[1]),r=rad(t)*1.2,i=(clamp(y*k|0,0,ch-1)*cw+clamp(x*k|0,0,cw-1))*4,R=P[i],G=P[i+1],B=P[i+2],z=clamp(74/((R+G+B)/3+12),.7,1.9);
   let best=1e9,ti=1;TINTS.forEach((c,j)=>{const d=(c[0]-R*z)**2+(c[1]-G*z)**2+(c[2]-B*z)**2+(j===5?500:0)+((j<2)===(t[2]>15)?0:260);if(d<best){best=d;ti=j}});
   if(rnd(t[3]+9)<.22)ti=clamp(ti+(rnd(t[3]+4)<.5?-1:1),0,4);
+  if(view.stand){upright.push(t[0],t[1],t[2],ti);continue}
   g.setTransform(tc,ts,-ts,tc,x*px,y*px);g.drawImage(stamps[ti][Math.floor(rnd(t[3]+3)*6)%6],-r*px,-r*px,2*r*px,2*r*px)}
  reset(g);
  shade(.7);
@@ -246,7 +247,7 @@ async function render(id,view,features,hole){
  for(const[a,c]of[[OW,0],[0,OH]]){const l=g.createLinearGradient(0,0,a,c),e=E/(a||c);l.addColorStop(0,'#0000');l.addColorStop(e,'#000');l.addColorStop(1-e,'#000');l.addColorStop(1,'#0000');g.fillStyle=l;g.fillRect(0,0,OW,OH)}
  g.globalCompositeOperation='source-over';
  const back=(X,Y)=>{const x=cx+(X-w/2)*cb-(Y-h/2)*sb,y=cy+(X-w/2)*sb+(Y-h/2)*cb;return[s.w+x/s.kx,s.n-y/s.ky]};
- return{canvas:out,corners:[back(0,0),back(w,0),back(w,h),back(0,h)],est:s.est,sun:Math.round(sun*180/Math.PI)};
+ return{canvas:out,corners:[back(0,0),back(w,0),back(w,h),back(0,h)],est:s.est,sun:Math.round(sun*180/Math.PI),upright};
 }
 render.load=load;
 render.keep=(id,scene,bmp)=>{cache.id=id;cache.scene=scene;photos.id=id;photos.bmp=bmp}; // the worker is handed the files by the page
@@ -255,7 +256,7 @@ return render;
 if(!PAGE){
  onmessage=async({data:q})=>{try{
   if(q.scene)drawHole.keep(q.id,q.scene,await createImageBitmap(q.photo));if(q.features)self.shapes=q.features;
-  const r=await drawHole(q.id,q.view,self.shapes,q.hole),bitmap=r.canvas.transferToImageBitmap();postMessage({n:q.n,r:{bitmap,corners:r.corners,est:r.est,sun:r.sun}},[bitmap]);
+  const r=await drawHole(q.id,q.view,self.shapes,q.hole),bitmap=r.canvas.transferToImageBitmap();postMessage({n:q.n,r:{bitmap,corners:r.corners,est:r.est,sun:r.sun,upright:r.upright}},[bitmap]);
  }catch(e){postMessage({n:q.n,e:String(e)})}};
 }else{
  // renderHole(id, view, features, hole, ahead) -> the picture. Drawings are made one at a time; those made ahead of time wait until nothing else is left to draw.
@@ -273,7 +274,7 @@ if(!PAGE){
   const r=await new Promise((ok,no)=>{busy.ok=ok;busy.no=no;w.postMessage(m)});sentId=j.id;sentShapes=j.features;
   const c=document.createElement('canvas');c.width=r.bitmap.width;c.height=r.bitmap.height;const g=c.getContext('bitmaprenderer');
   if(g)g.transferFromImageBitmap(r.bitmap);else{c.getContext('2d').drawImage(r.bitmap,0,0);r.bitmap.close()}
-  return{canvas:c,corners:r.corners,est:r.est,sun:r.sun}};
+  return{canvas:c,corners:r.corners,est:r.est,sun:r.sun,upright:r.upright}};
  const next=async()=>{
   if(busy||!line.length)return;
   const i=line.findIndex(j=>!j.ahead),j=busy=line.splice(Math.max(0,i),1)[0];
