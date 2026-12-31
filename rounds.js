@@ -123,7 +123,8 @@ async function list(){
    el('span',{className:'total'},el('b',{className:'num',textContent:s.any?s.score:'\u2013'}),el('small',{textContent:to}))))};
  const brief=golfHandicap.brief(all),handicap=el('button',{type:'button',className:'handicap-row',onclick:()=>golfHandicap.open()},el('span',{},el('b',{textContent:'Handicap'}),el('small',{textContent:brief?tiers.on.estimate&&brief[1]==='estimate'?'Estimated, not official':'Official':tiers.on.estimate?'Your official number, and an estimate from your rounds':'Your official number over time'})),el('b',{className:'num',textContent:brief?brief[0]:''}));
  const going=all.find(r=>r.done===false),start=going?button(`Continue at ${going.name}`,()=>{box.close();golfLive.resume(going)},'main across'):button('Start a round',()=>{if(tiers.roundsFull(all.length))box.close();else add(null,'',true)},'across');
- show('My rounds',[start,handicap,all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft kept-in',textContent:sync.say()})],
+ const averages=el('button',{type:'button',className:'handicap-row',onclick:()=>{if(tiers.clubs)golfStats.open();else{box.close();tiers.seePro()}}},el('span',{},el('b',{textContent:'Averages'}),el('small',{textContent:tiers.clubs?'Scores, putts, greens, fairways and club distances':'Scores, putts and club distances, with Pro'})));
+ show('My rounds',[start,handicap,...(all.length?[averages]:[]),all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft kept-in',textContent:sync.say()})],
   [button('Close',()=>box.close()),button('Add a past round',()=>{if(tiers.roundsFull(all.length))box.close();else add()},'main')]);box.dataset.at='list';
 }
 addEventListener('rounds-synced',()=>{const e=box.querySelector('.kept-in');if(e)e.textContent=sync.say()});

@@ -41,3 +41,4 @@
 /* A shot found automatically, until the player says it is right */
 .logspot.guess i{border-style:dashed;border-color:var(--sand)}.logspot.guess.on i{border-color:#06231a}.log-shots .guess{outline:2px dashed var(--soft);outline-offset:-2px}.log-guess{display:flex;align-items:center;gap:8px;font-size:15px}.log-guess span{flex:1;line-height:1.25}.log-guess .btn{flex:none;padding:0 12px}
 #dim{position:fixed;inset:0;z-index:50;width:100%;height:100%;border:0;padding:24px;background:#000;color:#8a9a91;font:600 18px/1.5 Archivo,sans-serif;white-space:pre-line;touch-action:manipulation}
+#rounds table.plain{width:100%;margin-top:6px;border-collapse:collapse}#rounds .plain tr{border-bottom:1px solid var(--line)}#rounds .plain :is(th,td){height:44px;padding:0;border:0;vertical-align:middle;text-align:right;font-size:16px}#rounds .plain :is(th,td):first-child{text-align:left}#rounds .plain thead th{font-size:14px;color:var(--soft)}
