@@ -17,7 +17,7 @@ const server=createServer(async(req,res)=>{
   const file=normalize(join(root,path.replace(/^\/golf-maps\//,'')||'index.html'));
   try{
     if(!path.startsWith('/golf-maps/')||!file.startsWith(normalize(root+sep)))throw 0;
-    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);if(file.endsWith('limits.js')&&req.headers['x-fake-clerk'])body=body.toString().replace(/\b(limits|prompts|data):false/g,'$1:true');res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
+    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);if(file.endsWith('limits.js')&&req.headers['x-fake-clerk'])body=body.toString().replace(/\b(limits|prompts|data|rounds):false/g,'$1:true');res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
   }catch{res.writeHead(404).end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -31,7 +31,7 @@ const FAKE_CLERK=`window.Clerk={load:async o=>{Clerk.options=o},addListener:f=>{
 const proxy=process.env.HTTPS_PROXY;
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH??'/usr/bin/google-chrome',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(proxy?[`--proxy-server=${proxy}`]:[])]});
 const problems=[];
-const SLOW=60000; // without a graphics card, drawing a map can stop the page for half a minute
+const SLOW=+process.env.SLOW||60000; // without a graphics card, drawing a map can stop the page for half a minute
 // Every wait looks ten times a second (polling:100). The usual way, once for each drawn frame, can miss things: without a graphics card, Chrome sometimes stops drawing for a while.
 const READY={waitUntil:'domcontentloaded',timeout:SLOW}; // every step then waits for what it needs, not for fonts from another site
 async function visit(size,label){
@@ -291,8 +291,41 @@ async function ease(){
  await page.evaluate(()=>localStorage.clear());await page.close();
  console.log('✓ Ease');
 }
+// My rounds: a scorecard kept in the browser's database, its sums, two nines in one round, Undo and the limit.
+async function rounds(){
+ const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Rounds: ${e.message}`));
+ await page.goto(base,READY);if(await page.$eval('#my-rounds',b=>!b.hidden))throw Error('Rounds: the button shows while its switch is off');
+ const files=[];await page.setRequestInterception(true);page.on('request',r=>{const p=new URL(r.url()).pathname;if(/rounds\.(js|css)$/.test(p))files.push(p);r.continue(p.endsWith('/limits.js')?{headers:{...r.headers(),'x-fake-clerk':'1'}}:{})});
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Rounds: timed out waiting for ${what}. Window: "${await page.$eval('#rounds',e=>e.innerText).catch(()=>'')}"`)}};
+ const press=async t=>until(`the button "${t}"`,t=>{const b=[...document.querySelectorAll('#rounds button')].find(b=>b.textContent===t&&!b.disabled);b?.click();return!!b},t);
+ const open=async()=>{await until('the course list',()=>document.querySelectorAll('#list li').length>9);await page.$eval('#my-rounds',b=>b.click());await until('My rounds',()=>document.querySelector('#rounds[open]'))};
+ const sum=()=>page.$$eval('#rounds .sum',l=>l.map(r=>[...r.querySelectorAll('td')].map(d=>d.textContent).join('|'))),is=(what,got,want)=>{if(JSON.stringify(got)!==JSON.stringify(want))throw Error(`Rounds: ${what}: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)};
+ const on=async date=>page.$eval('.rounds-form input',(e,d)=>{e.value=d},date);
+ await page.evaluate(()=>localStorage.clear()); // whoever was signed in in the checks before
+ await page.reload(READY);await until('the button',()=>!document.getElementById('my-rounds').hidden);is('files loaded before the window is opened',files,[]);
+ await open();await press('Add a past round');await until('the form',()=>document.querySelector('.rounds-form'));await page.select('.rounds-form select','druids-glen');await on('2999-01-01');
+ await press('Fill in the scorecard');await until('a refusal of a day to come',()=>/future/.test(document.querySelector('.say').textContent));
+ await on('2026-06-07');await press('Fill in the scorecard');await until('the scorecard',()=>document.activeElement.getAttribute('aria-label')==='Hole 1, score');
+ // Typing alone moves down the column. Par is 72.
+ await page.keyboard.type('5'.repeat(18));await page.focus('#rounds [aria-label="Hole 1, putts"]');await page.keyboard.type('2'.repeat(18));
+ is('sums',await sum(),['45|+9|18|','45|+9|18|','90|+18|36|']);
+ await page.focus('#rounds [aria-label="Hole 3, score"]');await page.keyboard.type('2');await until('word of a score that can\u2019t be',()=>/^Hole 3:/.test(document.querySelector('.warn').textContent));
+ await page.keyboard.press('Backspace');await page.keyboard.type('10');is('a score of ten',(await sum())[0],'50|+14|18|');is('the warning after it is put right',await page.$eval('.warn',e=>e.textContent),'');
+ await until('the round to be saved',()=>!golfRounds.saving);await page.reload(READY);await open();await until('the round after a reload',()=>/Druid's Glen.*Jun 7, 2026.*18 holes, 36 putts.*95.*\+23/s.test(document.querySelector('.rounds-list')?.textContent));
+ await page.$eval('.rounds-list button',b=>b.click());await until('the tees',()=>document.querySelectorAll('.rounds-form label:not([hidden])').length===2);
+ const yds=()=>page.$eval('#rounds tbody small',e=>e.textContent),was=await yds();await page.select('.rounds-form select','gold');if(await yds()===was)throw Error('Rounds: other tees do not change the yards');
+ await press('Delete');await press('Undo');await until('the round after Undo',()=>document.querySelectorAll('.rounds-list li').length===1);
+ await press('Add a past round');await until('the window about more rounds',()=>/Keep more rounds/.test(document.querySelector('#ask[open]')?.textContent));
+ // Two nines of different sets of holes, in a trial run with Pro
+ await page.goto(`${base}?try=pro#jackson-park-golf-course`,READY);await until('the course',()=>window.golfApp?.at().id==='jackson-park-golf-course');await open();
+ await press('Add a past round');await until('its nines',()=>document.querySelectorAll('.rounds-form select')[1]?.options.length===4);
+ await page.evaluate(()=>{const s=document.querySelectorAll('.rounds-form select');s[1].value='1';s[1].dispatchEvent(new Event('change'));s[2].value='3'});await press('Fill in the scorecard');await until('its scorecard',()=>document.querySelector('#rounds table')&&localStorage.getItem('rounds'));
+ is('two nines',await page.evaluate(()=>Object.values(JSON.parse(localStorage.getItem('rounds')))[0].holes.map(h=>h.k+'/'+h.n).join()),[...Array(18)].map((_,i)=>(i<9?'0/':'1/')+(i%9+1)).join());
+ await page.close();
+ console.log('✓ Rounds');
+}
 try{
-  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted},only=process.argv.slice(2); // name some to run just those
+  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds},only=process.argv.slice(2); // name some to run just those
   for(const[name,run]of Object.entries(parts))if(!only.length||only.includes(name))await run();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();

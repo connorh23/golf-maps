@@ -45,6 +45,7 @@ h1{margin:0;color:#fff}h1 img{display:block}h1 span{display:block;margin-top:6px
 #account{padding:8px 14px;border-top:1px solid var(--line)}#account[hidden],#account [hidden]{display:none}#sign-in{width:100%}#sync-note{margin:4px 0 0;font-size:14px;line-height:1.35;color:var(--soft)}#sync-note:empty{display:none}#user{display:flex;align-items:center;min-height:44px}
 #list li{position:relative}#list .star{position:absolute;right:4px;top:50%;translate:0 -50%;display:grid;place-items:center;width:44px;height:44px;min-height:0;padding:0;border-radius:2px;color:var(--soft)}#list li:has(.star)>button:first-child{padding-right:50px}#list [aria-current=true]+.star{color:var(--onpick)}#list [aria-current=true]+.star:hover{background:none}.star[aria-pressed=true] svg,#fav[aria-pressed=true] svg{fill:#f2b632;stroke:#a87400}
 #list .group{padding:10px 14px 2px;font-size:14px;font-weight:600;color:var(--soft)}#fav{display:flex;align-items:center;gap:5px;margin-left:auto;text-decoration:none}#fav:hover{text-decoration:underline}#holes .fav::before{content:"";position:absolute;top:4px;left:4px;width:12px;height:12px;background:#f2b632;clip-path:polygon(50% 0,64% 34%,100% 37%,72% 60%,81% 96%,50% 76%,19% 96%,28% 60%,0 37%,36% 34%)}
+#my-rounds:not([hidden]){padding:0 14px;height:48px;border:0;border-top:1px solid var(--line);background:none;font-weight:600;text-align:left}#my-rounds:hover{background:var(--hover)}
 #none{padding:16px;color:var(--soft)}
 #main{position:relative;height:100%;min-height:0;min-width:0}
 #map{position:absolute!important;inset:0;isolation:isolate;background:#24392c}
@@ -142,6 +143,7 @@ body:not(.docked) #tools{display:none}
  <aside id="side" aria-label="Golf courses">
   <header><h1><img src="brand/logo.svg" alt="Dogleg" width="156" height="40"><span>King County golf maps</span></h1><button class="ico" id="fold" aria-label="Hide the course list" title="Hide the course list"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><input id="q" type="search" placeholder="Search course or city" aria-label="Search course or city" autocomplete="off"></header>
   <ul id="list"></ul>
+  <button id="my-rounds" hidden>My rounds</button>
   <div id="account" hidden><button class="btn" id="sign-in">Sign in</button><div id="user" hidden></div><p id="sync-note" role="status"></p><p id="tier-row" hidden><span id="tier-name"></span><button class="link" id="see-pro">See Pro</button></p><button class="link" id="my-data" hidden>Account</button></div>
  </aside>
  <button id="shade" aria-label="Close course list"></button>

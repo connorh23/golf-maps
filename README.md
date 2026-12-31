@@ -17,6 +17,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `cloud.js`: the app's side of the server, used only on Cloudflare
 - `server/`: the server, and how it gets to Cloudflare
 - `sync.js`: keeps clubs, plans, settings and favorites in the player's account
+- `rounds.js`, `rounds.css`: My rounds, the scorecards of rounds played, kept in the browser's own database. They load when the window is first opened
 - `vendor/maplibre-gl-4.7.1/`: the map library, unchanged from npm, so the map does not depend on another site to start
 
 ## Accounts
@@ -42,6 +43,7 @@ Everything about limits is **off**, so every visitor gets everything. The switch
 | `limits` | 3 saved plans for a guest, 18 for a free account | Real accounts |
 | `prompts` | Small notes that suggest an account: after a first plan or a favorite, and on coming back | Real accounts |
 | `data` | The Account page, and a question about what to keep after signing out | Real accounts |
+| `rounds` | My rounds: 1 round for a guest, 5 for a free account. On in staging while it is being built | Once it has been tried on a course |
 | `pro` | Terrain and saved clubs for Pro only (everyone sees the club arcs, at usual distances), and one course at a time for everyone else | Paid launch |
 
 To try them, open the site with `?try=guest`, `?try=free` or `?try=pro`. A trial run uses pretend data and a pretend account that stay in the tab. It stops working once `pro` is on.
