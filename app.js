@@ -746,7 +746,7 @@ const setTopo=t=>{Object.assign(topo,t);try{localStorage.setItem('contours',JSON
 const slopes={on:true},slopesOn=()=>slopes.on&&!!hole&&terrainAt();
 const readSlopes=()=>{try{slopes.on=localStorage.getItem('slopes')!=='off'}catch{}};readSlopes();
 const SLOPES_FROM=50; // feet across 100 pixels, where the scale goes from 50 ft to 30 ft
-const GAP={low:52,medium:32,high:20},FLAT=.5; // least pixels between arrows, and the percent under which a spot counts as flat
+const GAP={low:32,medium:21,high:14},FLAT=.5; // least pixels between arrows, and the percent under which a spot counts as flat
 let slopeShown='';const greensOf=()=>features.filter(f=>f.properties.k==='green').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
 const slopeFields=new WeakMap();
 // The slope on a 1 m grid over one green: a map from 'x,y' to [x, y, percent, direction downhill east, south].
@@ -768,20 +768,25 @@ function drawSlopes(){
  if(!map.getSource('slopes'))return;
  $('slopes').setAttribute('aria-pressed',slopesOn());$('slopes').hidden=!hole;drawGreenBar();
  const ft=perPx(),s=ground?.id===course?.id&&ground?.s,show=slopesOn()&&s&&features.length&&ft*100<SLOPES_FROM,mpp=ft*.3048006096;
- const every=Math.max(1,Math.ceil(GAP[topo.density]*mpp)),b=show&&map.getBounds(),key=show?[course.id,hole.n,every,!!greenView,features.length,topo.color,topo.strength].join():'';
+ const every=Math.max(.5,Math.round(GAP[topo.density]*mpp*4)/4),b=show&&map.getBounds(),key=show?[course.id,hole.n,every,!!greenView,features.length,topo.color,topo.strength].join():'';
  const seen=show?greensOf().filter(g=>g[0].some(p=>b.contains(p))||greenView===g||inside(map.getCenter().toArray(),g)):[],now=key&&key+seen.map(g=>g[0][0]).join();
  if(now===slopeShown)return;slopeShown=now;
  const o=topo.strength/100,line=Math.min(1,o*3),black=topo.color==='#15231c'; // short lines on a pale green need more than long contour lines to read the same
- for(const[l,c,w,a]of[['slopes-edge',black?'#ffffff':'#10261d',3.4,line*(black?.3:.55)],['slopes',topo.color,1.7,line]]){map.setPaintProperty(l,'line-color',c);map.setPaintProperty(l,'line-width',w);map.setPaintProperty(l,'line-opacity',a)}
+ for(const[l,c,w,a]of[['slopes-edge',black?'#ffffff':'#10261d',2.9,line*(black?.3:.5)],['slopes',topo.color,1.35,line]]){map.setPaintProperty(l,'line-color',c);map.setPaintProperty(l,'line-width',w);map.setPaintProperty(l,'line-opacity',a)}
  map.setLayoutProperty('slopes-label','icon-image',['concat',`pct-${topo.color.slice(1)}-`,['to-string',['get','pct']]]);map.setPaintProperty('slopes-label','icon-opacity',Math.min(1,o+.45));
- const out=[],apart=greenView?every*Math.ceil(78*mpp/every):0,line2=(c)=>({type:'Feature',properties:{},geometry:{type:'MultiLineString',coordinates:c}});
- for(const g of seen)for(const[x,y,pct,dx,dy]of slopeField(g,s).values()){
-  const i=Math.floor(x),j=Math.floor(y);if(i%every||j%every)continue;
-  const ll=(a,b)=>[s.w+a/s.kx,s.n-b/s.ky];
-  if(apart&&i%apart===0&&j%apart===0){out.push({type:'Feature',properties:{pct:Math.round(pct)},geometry:{type:'Point',coordinates:ll(x,y)}});continue}
-  if(pct<FLAT){const q=every*.06;out.push(line2([[ll(x-q,y),ll(x+q,y)]]));continue}
-  const L=every*(.3+.5*Math.min(1,pct/6))/2,h=Math.min(every*.17,8*mpp),tip=[x+dx*L,y+dy*L],barb=k=>ll(tip[0]-dx*h-dy*k*h*.75,tip[1]-dy*h+dx*k*h*.75);
-  out.push(line2([[ll(x-dx*L,y-dy*L),ll(...tip)],[barb(1),ll(...tip),barb(-1)]]));
+ const out=[],apart=greenView?Math.ceil(84*mpp/every):0,add=c=>out.push({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:c}}),ll=(a,b)=>[s.w+a/s.kx,s.n-b/s.ky];
+ for(const g of seen){
+  const f=slopeField(g,s),v=[...f.values()],X=v.map(q=>q[0]),Y=v.map(q=>q[1]),numbers=[],lines=[];
+  for(let j=Math.ceil(Math.min(...Y)/every);j*every<=Math.max(...Y);j++)for(let i=Math.ceil(Math.min(...X)/every);i*every<=Math.max(...X);i++){
+   const x=i*every,y=j*every,q=f.get(Math.floor(x)+','+Math.floor(y));if(q)(apart&&i%apart===0&&j%apart===0?numbers:lines).push([x,y,...q.slice(2)]);
+  }
+  for(const[x,y,pct]of numbers)out.push({type:'Feature',properties:{pct:Math.round(pct)},geometry:{type:'Point',coordinates:ll(x,y)}});
+  for(const[x,y,pct,dx,dy]of lines){
+   if(numbers.some(n=>Math.hypot(n[0]-x,n[1]-y)<17*mpp))continue; // room to read the number
+   if(pct<FLAT){const q=every*.06;add([ll(x-q,y),ll(x+q,y)]);continue}
+   const L=every*(.35+.5*Math.min(1,pct/6))/2,h=Math.min(L*.8,5.5*mpp),tip=[x+dx*L,y+dy*L]; // the head has one side, to keep many arrows calm
+   add([ll(x-dx*L,y-dy*L),ll(...tip),ll(tip[0]-dx*h-dy*h*.7,tip[1]-dy*h+dx*h*.7)]);
+  }
  }
  map.getSource('slopes').setData({type:'FeatureCollection',features:out});
 }

@@ -10,7 +10,8 @@ const [one, two] = readdirSync(join(root, 'courses')).map(f => JSON.parse(readFi
 const maps = Object.fromEntries([one, two].flatMap(c => [`topo/${c.id}.json`, `topo/${c.id}-sample.json`, `scene/${c.id}.json`, `scene/${c.id}.png`, `scene/${c.id}-sample.png`]).map(f => [f, join(root, f)]));
 const PORT = 8797, local = await start({ port: PORT, maps }), sign = signer(local.home), proxy = process.env.HTTPS_PROXY;
 const browser = await (puppeteer.default ?? puppeteer).launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=localhost'] : [])] });
-const READY = { waitUntil: 'domcontentloaded' }; // every step then waits for what it needs, not for fonts from another site
+const SLOW = 60000; // without a graphics card, drawing a map can stop the page for half a minute
+const READY = { waitUntil: 'domcontentloaded', timeout: SLOW }; // every step then waits for what it needs, not for fonts from another site
 const problems = [], key = c => `${c.id}/0/`, holeOf = (c, n) => `#${c.id}-hole-${n}`;
 
 // Clerk's part: who is signed in is kept in this browser, and a token is signed when asked for.
@@ -21,33 +22,28 @@ const CLERK = `window.Clerk={load:()=>new Promise(r=>setTimeout(r,+localStorage.
 async function device(name) {
   const page = await (await browser.createBrowserContext()).newPage(); await page.setViewport({ width: 1300, height: 800 });
   page.on('pageerror', e => problems.push(`${name}: ${e.message}`)); page.on('dialog', d => d.dismiss());
-  page.on('console', m => { if (/warn|error/.test(m.type())) heard.push(`${name}: ${m.text().slice(0, 200)}`); }); latest = page;
   const files = []; page.on('response', r => { const p = new URL(r.url()).pathname; if (/^\/(topo|scene|api)\//.test(p)) files.push(`${r.status()} ${p}`); });
+  // What the app did, with times, for the message when something does not reach the server.
+  const seen = []; page.on('console', m => { if (m.type() === 'warn') seen.push(`${Math.round(performance.now())} warning ${m.text()}`); }); page.on('requestfailed', r => seen.push(`${Math.round(performance.now())} failed ${r.url()} ${r.failure()?.errorText}`));
+  for (const what of ['request', 'response']) page.on(what, r => { if (r.url().includes('/api/')) seen.push(`${Math.round(performance.now())} ${what === 'request' ? r.method() : r.status()} ${new URL(r.url()).pathname}`); });
+  const state = async () => `${JSON.stringify(seen.slice(-12))} ${await page.evaluate(() => JSON.stringify({ plans: Object.keys(JSON.parse(localStorage.getItem('plans')) || {}), synced: Object.keys(JSON.parse(localStorage.getItem('synced'))?.items || {}), save: document.getElementById('save').textContent, note: document.getElementById('sync-note').textContent, tier: tiers.tier })).catch(e => e.message)} now ${Math.round(performance.now())}`;
   await page.exposeFunction('clerkToken', id => sign(id)); await page.setRequestInterception(true);
   page.on('request', r => { const u = new URL(r.url()); if (/clerk/.test(u.hostname)) r.respond({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: u.pathname.includes('clerk-js') ? CLERK : '' }); else r.continue(); });
-  const until = async (what, fn, ...a) => { try { await page.waitForFunction(fn, { timeout: 30000, polling: 100 }, ...a); } catch { throw Error(`${name}: timed out waiting for ${what}. Window: "${await page.$eval('#ask', e => e.textContent).catch(() => '')}", files: ${files.slice(-12)}`); } };
-  return { page, files, until,
+  const until = async (what, fn, ...a) => { try { await page.waitForFunction(fn, { timeout: SLOW, polling: 100 }, ...a); } catch { throw Error(`${name}: timed out waiting for ${what}. Window: "${await page.$eval('#ask', e => e.textContent).catch(() => '')}", files: ${files.slice(-12)}`); } };
+  return { page, files, until, state,
     open: async (c, n) => { await page.goto(`${local.home}/${holeOf(c, n)}`, READY); await until(`hole ${n}`, h => location.hash === h && document.querySelectorAll('.spot').length, holeOf(c, n)); await until('sign-in', () => !document.getElementById('account').hidden && tiers.account); },
     press: async t => { await until(`the button "${t}"`, t => [...document.querySelectorAll('#ask[open] button,#toast button')].some(b => b.textContent === t), t); await page.evaluate(t => [...document.querySelectorAll('#ask[open] button,#toast button')].find(b => b.textContent === t).click(), t); },
     click: id => page.$eval('#' + id, b => b.click()),
     plans: keys => until(`the plans ${keys}`, k => Object.keys(JSON.parse(localStorage.getItem('plans')) || {}).sort().join() === k, [...keys].sort().join()) };
 }
-// What the newest page was doing, for the message when the server did not get something.
-let latest; const heard = [];
-const doing = async () => JSON.stringify([await Promise.race([latest.evaluate(() => ({ at: golfApp.at(), plans: Object.keys(JSON.parse(localStorage.getItem('plans')) || {}), synced: localStorage.getItem('synced'), tier: tiers.tier, save: document.getElementById('save').textContent, ask: document.getElementById('ask')?.textContent, toast: document.getElementById('toast')?.textContent, hidden: document.hidden, ms: Math.round(performance.now()), asked: performance.getEntriesByType('resource').filter(r => r.name.includes('/api/')).map(r => [r.name.split('/api/')[1], Math.round(r.startTime), Math.round(r.duration), r.responseStatus]) })), new Promise(r => setTimeout(r, 5000, 'the page does not answer'))]).catch(e => e.message), problems, heard.filter(t => !/ReadPixels/.test(t)).slice(-8)]);
 const held = async () => Object.keys((await (await fetch(local.home + '/api/data', { headers: { authorization: `Bearer ${sign('user_1')}` } })).json()).items);
-const server = async (what, test) => { for (let i = 0; ; i++) { const h = await held(); if (test(h)) return; if (i > 40) throw Error(`The server should hold ${what}, and has: ${h}. The page: ${await doing()}`); await new Promise(r => setTimeout(r, 250)); } };
+const server = async (what, test, from) => { for (let i = 0; ; i++) { const h = await held(); if (test(h)) return; if (i > 240) throw Error(`The server should hold ${what}, and has: ${h}. ${from ? await from.state() : ''}`); await new Promise(r => setTimeout(r, 250)); } };
 const has = c => h => h.filter(k => k.startsWith('plan.')).join() === c.map(([c, n]) => `plan.${key(c)}${n}`).join();
 try {
-  // Sign-in that takes longer than the hole to load: a guest who opens a link to a locked hole still gets the note about terrain.
-  const g = await device('Slow sign-in'); await g.page.goto(local.home + '/limits.js', READY); await g.page.evaluate(() => localStorage.setItem('slow', '8000'));
-  await g.open(one, 4); await g.until('the note at a locked hole', () => /Terrain is free on holes 1, 2 and 3/.test(document.getElementById('toast')?.textContent)); await g.page.close();
-  console.log('✓ A link to a locked hole with a slow sign-in');
-
   const a = await device('First device');
   await a.open(one, 1); await a.until('heights on a sample hole', () => /plays like/.test(document.getElementById('shots').textContent));
   await a.click('sign-in'); await a.until('the favorite Clerk held', id => document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed') === 'true', two.id);
-  await a.click('save'); await server('the first plan', has([[one, 1]])); await a.page.close(); // two maps drawn at once are slow without a graphics card
+  await a.click('save'); await server('the first plan', has([[one, 1]]), a); await a.page.close(); // two maps drawn at once are slow without a graphics card
   console.log('✓ Saving to the account');
 
   const b = await device('Second device');
@@ -81,6 +77,11 @@ try {
 
   await b.click('my-data'); await b.press('Delete my account'); await Promise.all([b.page.waitForNavigation(READY), b.press('Delete my account')]); await b.plans([]); await server('nothing', h => !h.length);
   console.log('✓ Deleting the account');
+  await b.page.close();
+  // Sign-in that takes longer than the hole to load: a guest who opens a link to a locked hole still gets the note about terrain.
+  const g = await device('Slow sign-in'); await g.page.setViewport({ width: 900, height: 500 }); await g.page.goto(local.home + '/limits.js', READY); await g.page.evaluate(() => localStorage.setItem('slow', '8000'));
+  await g.open(one, 4); await g.until('the note at a locked hole', () => /Terrain is free on holes 1, 2 and 3/.test(document.getElementById('toast')?.textContent)); await g.page.close();
+  console.log('✓ A link to a locked hole with a slow sign-in');
   const failed = [...a.files, ...b.files].filter(f => !/^(200|304)/.test(f) && !/^404 \/api\/items/.test(f)); if (failed.length) problems.push(`Requests that failed: ${failed}`);
 } catch (e) { problems.push(e.message, local.log().split('\n').filter(l => /error/i.test(l)).slice(-5).join('\n')); }
 await browser.close(); local.stop();

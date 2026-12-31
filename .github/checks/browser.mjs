@@ -31,8 +31,9 @@ const FAKE_CLERK=`window.Clerk={load:async o=>{Clerk.options=o},addListener:f=>{
 const proxy=process.env.HTTPS_PROXY;
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH??'/usr/bin/google-chrome',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(proxy?[`--proxy-server=${proxy}`]:[])]});
 const problems=[];
+const SLOW=60000; // without a graphics card, drawing a map can stop the page for half a minute
 // Every wait looks ten times a second (polling:100). The usual way, once for each drawn frame, can miss things: without a graphics card, Chrome sometimes stops drawing for a while.
-const READY={waitUntil:'domcontentloaded'}; // every step then waits for what it needs, not for fonts from another site
+const READY={waitUntil:'domcontentloaded',timeout:SLOW}; // every step then waits for what it needs, not for fonts from another site
 async function visit(size,label){
   const page=await browser.newPage();
   await page.setViewport(size);
@@ -41,7 +42,7 @@ async function visit(size,label){
   const files=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/courses/'))files.push(p)});
   page.on('requestfailed',r=>{if(r.failure()?.errorText!=='net::ERR_ABORTED')problems.push(`${label}: ${r.url()} ${r.failure()?.errorText}`)});
   const until=async(what,fn,...args)=>{
-    try{await page.waitForFunction(fn,{timeout:45000,polling:100},...args)}
+    try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...args)}
     catch{throw Error(`${label}: timed out waiting for ${what}. Page status: "${await page.$eval('#load',e=>e.hidden?'':e.textContent).catch(()=>'')}"`)}
   };
   const loaded=()=>document.getElementById('load').hidden;
@@ -131,23 +132,23 @@ async function account(){
     if(hostname===CLERK_HOST)r.respond({contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:pathname.includes('clerk-js')?FAKE_CLERK:''});
     else r.continue(/\/(account|limits)\.js$/.test(pathname)?{headers:{...r.headers(),'x-fake-clerk':'1'}}:{});
   });
-  const shown=id=>page.waitForFunction(id=>document.getElementById(id)?.offsetParent,{timeout:20000,polling:100},id).catch(()=>{throw Error(`Account: #${id} did not show`)});
+  const shown=id=>page.waitForFunction(id=>document.getElementById(id)?.offsetParent,{timeout:SLOW,polling:100},id).catch(()=>{throw Error(`Account: #${id} did not show`)});
   await page.goto(base,READY);
   await shown('sign-in');
   if(await page.evaluate(()=>Clerk.options.afterSignOutUrl)!=='/golf-maps/')throw Error('Account: signing out leaves the site');
   await page.$eval('#sign-in',b=>b.click());
   await shown('user');
-  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:20000,polling:100},course.id).catch(()=>{throw Error('Account: a favorite in the account did not show')});
+  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:SLOW,polling:100},course.id).catch(()=>{throw Error('Account: a favorite in the account did not show')});
   await page.$eval('#list .star[aria-pressed=false]',b=>b.click());
-  await page.waitForFunction(()=>Object.keys(Clerk.sent?.fav??{}).length===1,{timeout:20000,polling:100}).catch(()=>{throw Error('Account: a new favorite was not saved to the account')});
+  await page.waitForFunction(()=>Object.keys(Clerk.sent?.fav??{}).length===1,{timeout:SLOW,polling:100}).catch(()=>{throw Error('Account: a new favorite was not saved to the account')});
   await page.evaluate(()=>Clerk.tell({user:null}));
   await shown('sign-in');
-  await page.waitForFunction(()=>/signed out/.test(document.querySelector('#ask[open]')?.textContent),{timeout:20000,polling:100}).catch(()=>{throw Error('Account: signing out did not ask what to keep')});
+  await page.waitForFunction(()=>/signed out/.test(document.querySelector('#ask[open]')?.textContent),{timeout:SLOW,polling:100}).catch(()=>{throw Error('Account: signing out did not ask what to keep')});
   await Promise.all([page.waitForNavigation(READY),page.evaluate(()=>[...document.querySelectorAll('#ask button')].find(b=>b.textContent.startsWith('Remove')).click())]);
   await shown('sign-in');
   if(await page.evaluate(()=>['favorites','plans','bag','synced'].some(k=>localStorage.getItem(k))))throw Error('Account: things were left behind after signing out');
   await page.$eval('#sign-in',b=>b.click());
-  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:20000,polling:100},course.id).catch(()=>{throw Error('Account: signing in again did not bring the favorite back')});
+  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:SLOW,polling:100},course.id).catch(()=>{throw Error('Account: signing in again did not bring the favorite back')});
   await page.close();
   console.log('✓ Account');
 }
@@ -159,7 +160,7 @@ async function tiers(){
   await page.evaluateOnNewDocument(()=>{window.NOTES=[];let was='';new MutationObserver(()=>{const t=document.getElementById('toast')?.textContent||'';if(t!==was)NOTES.push([Math.round(performance.now()),was=t])}).observe(document,{childList:true,subtree:true})});
   const files=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(/\/(topo\/.*|scene\/.*\.png)$/.test(p))files.push(p)});
   const two=courses.filter(c=>c.sample&&c.sets[0].holes.length>=9&&c.sample.join()==='1,2,3').slice(0,2),holeOf=(c,n)=>`#${c.id}-hole-${n}`;
-  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000,polling:100},...a)}catch{throw Error(`Limits: timed out waiting for ${what}. Window: "${await page.$eval('#ask',e=>e.textContent).catch(()=>'')}" Notes so far: ${await page.evaluate(()=>JSON.stringify([NOTES,golfApp.at(),localStorage.getItem('lockTold'),Math.round(performance.now())])).catch(()=>'')}`)}};
+  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Limits: timed out waiting for ${what}. Window: "${await page.$eval('#ask',e=>e.textContent).catch(()=>'')}" Notes so far: ${await page.evaluate(()=>JSON.stringify([NOTES,golfApp.at(),localStorage.getItem('lockTold'),Math.round(performance.now())])).catch(()=>'')}`)}};
   const press=text=>page.evaluate(t=>{const b=[...document.querySelectorAll('#ask[open] button'),...document.querySelectorAll('#toast button')].find(b=>b.textContent===t);if(!b)throw Error(`Limits: no button "${t}"`);b.click()},text);
   const count=n=>until(`${n} saved plans`,n=>Object.keys(JSON.parse(localStorage.getItem('plans'))||{}).length===n,n);
   const at=async(c,n)=>{await page.evaluate(h=>{location.hash=h},holeOf(c,n));await until(`hole ${n}`,key=>golfApp.at().key===key&&document.querySelectorAll('.spot').length,`${c.id}/0/${n}`)};
@@ -200,7 +201,7 @@ async function tiers(){
 async function safety(){
  const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
  page.on('pageerror',e=>problems.push(`Safety: ${e.message}`));
- const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000,polling:100},...a)}catch{throw Error(`Safety: timed out waiting for ${what}`)}};
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Safety: timed out waiting for ${what}`)}};
  const shots=()=>page.$eval('#shots',e=>e.textContent),press=s=>page.$eval(s,b=>b.click()),undo=()=>page.evaluate(()=>[...document.querySelectorAll('#toast button')].find(b=>b.textContent==='Undo').click());
  const same=(what,text)=>until(what,t=>document.getElementById('shots').textContent===t,text),at=(what,hash)=>until(what,h=>location.hash===h&&document.getElementById('load').hidden,hash);
  const id='druids-glen',on=n=>until(`hole ${n}`,k=>golfApp.at().key===k&&/plays like/.test(document.getElementById('shots').textContent),`${id}/0/${n}`);
@@ -229,7 +230,7 @@ async function safety(){
  await press('#save');await until('the plan to be saved',()=>document.getElementById('save').textContent.includes('Saved'));
  await press('#unplan');await until('the plan to be deleted',()=>!Object.keys(JSON.parse(localStorage.getItem('plans'))).length&&document.getElementById('plan-note').value==='');
  await undo();await until('Undo to bring a deleted plan back',()=>Object.keys(JSON.parse(localStorage.getItem('plans'))).length===1&&document.getElementById('plan-note').value==='Miss left'&&document.getElementById('save').textContent.includes('Saved'));await same('its shots',long);
- await page.waitForFunction(()=>!localStorage.getItem('drafts'),{timeout:30000,polling:100}).catch(async()=>{throw Error(`Safety: a saved plan is still kept as a draft: ${await page.evaluate(()=>localStorage.getItem('drafts'))}`)}); // looks on a timer, because the frames other waits count can stall on a slow machine
+ await page.waitForFunction(()=>!localStorage.getItem('drafts'),{timeout:SLOW,polling:100}).catch(async()=>{throw Error(`Safety: a saved plan is still kept as a draft: ${await page.evaluate(()=>localStorage.getItem('drafts'))}`)}); // looks on a timer, because the frames other waits count can stall on a slow machine
  await page.evaluate(()=>localStorage.clear());await page.close();
  console.log('✓ Safety');
 }
@@ -238,7 +239,7 @@ async function ease(){
  const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
  let broken=null;page.on('pageerror',e=>{if(!broken)problems.push(`Ease: ${e.message}`)});
  await page.setRequestInterception(true);page.on('request',r=>broken?.test(r.url())?r.abort():r.continue());
- const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000,polling:100},...a)}catch{throw Error(`Ease: timed out waiting for ${what}`)}};
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Ease: timed out waiting for ${what}`)}};
  const must=async(what,fn,...a)=>{if(!await page.evaluate(fn,...a))throw Error(`Ease: ${what}`)},press=s=>page.$eval(s,b=>b.click());
  const again=()=>page.evaluate(()=>[...document.querySelectorAll('#toast button,#load button')].find(b=>b.textContent==='Try again').click());
  broken=/maplibre-gl\.js/;await page.goto(base,READY);await until('the note that the map could not start',()=>/could not start/.test(document.getElementById('load').textContent)&&document.querySelector('#load button'));
