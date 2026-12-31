@@ -35,7 +35,7 @@ const ball=()=>{const s=H().shots.at(-1),p=golfLive.here||(H().end?null:s?.at);r
 function tools(){
  const row=panel?.querySelector('.log-tools');if(!row)return;const t=app.log.tools(),link=(textContent,id)=>el('button',{type:'button',className:'link',textContent,onclick:()=>document.getElementById(id).click()}),n=H().shots.length;
  row.replaceChildren(el('div',{className:'seg'},...[['plan','Plan'],['shots',n?`Shots ${n}`:'Shots']].map(([v,textContent])=>{const b=el('button',{type:'button',textContent,onclick:()=>show(v)});b.setAttribute('aria-pressed',v===view);return b})),
-  ...(planning()?[link('Clubs','clubs-2'),...(t.moved?[link('Reset','reset')]:[]),...(!t.ball&&(t.moved||!t.saved)?[link('Save plan','save')]:[])]:[]));
+  ...(planning()?[link('Clubs','clubs-2'),(()=>{const b=el('button',{type:'button',className:'link',textContent:'Note',onclick:()=>app.log.note()});b.setAttribute('aria-expanded',t.noting);return b})(),...(t.moved?[link('Reset','reset')]:[]),...(!t.ball&&(t.moved||!t.saved)?[link('Save','save')]:[])]:[]));
 }
 function clear(){for(const m of[...marks,...tags])m.remove();marks=[];tags=[];map.getSource('log')?.setData({type:'FeatureCollection',features:[]})}
 function close(){trip++;clear();panel?.remove();panel=null}
