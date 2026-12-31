@@ -208,7 +208,7 @@ async function safety(){
  await press('#save');await until('the plan to be saved',()=>document.getElementById('save').textContent.includes('Saved'));
  await press('#unplan');await until('the plan to be deleted',()=>!Object.keys(JSON.parse(localStorage.getItem('plans'))).length&&document.getElementById('plan-note').value==='');
  await undo();await until('Undo to bring a deleted plan back',()=>Object.keys(JSON.parse(localStorage.getItem('plans'))).length===1&&document.getElementById('plan-note').value==='Miss left'&&document.getElementById('save').textContent.includes('Saved'));await same('its shots',long);
- await page.waitForFunction(()=>!localStorage.getItem('drafts'),{timeout:5000}).catch(()=>{throw Error('Safety: a saved plan is still kept as a draft')});
+ await page.waitForFunction(()=>!localStorage.getItem('drafts'),{timeout:30000,polling:100}).catch(async()=>{throw Error(`Safety: a saved plan is still kept as a draft: ${await page.evaluate(()=>localStorage.getItem('drafts'))}`)}); // looks on a timer, because the frames other waits count can stall on a slow machine
  await page.evaluate(()=>localStorage.clear());await page.close();
  console.log('✓ Safety');
 }
