@@ -123,7 +123,7 @@ const START=[['Driver',250],['3 wood',230],['5 wood',215],['3 hybrid',205],['4 i
 const startBag=(d=250)=>START.map(([club,y])=>({club,yds:Math.round(y*d/250)}));
 let bag=null;
 function readBag(){
- if(!tiers.clubs){bag=startBag();return} // without saved clubs, usual distances place the points and stand in for the club behind "plays like"; none is named
+ if(!tiers.clubs){bag=startBag();return} // without saved clubs, usual distances place the points and stand in for the club behind "plays like". Only the arcs name them
  bag=null;try{const b=JSON.parse(localStorage.getItem('bag'));if(Array.isArray(b)&&b.length===SLOTS&&b.every(c=>c&&(c.club===''||NAMES.includes(c.club))&&okYds(c.yds)))bag=b;
  if(!bag){const d=+localStorage.getItem('driver');bag=startBag(d>=50&&d<=400?d:250)}}catch{}
  bag=bag||startBag();
@@ -243,7 +243,6 @@ function placePoints(){
 let arcTags=[],arcTimer=0;
 function hideArcs(ms=0){clearTimeout(arcTimer);const off=()=>{for(const t of arcTags)t.remove();arcTags=[];map.getSource('arcs').setData(empty)};ms?arcTimer=setTimeout(off,ms):off()}
 function showArcs(from,to){
- if(!tiers.clubs)return;
  clearTimeout(arcTimer);
  const d=yards(from,to),up=upTo(from,to),all=inBag(),pickd=choose(d,up)?.c;if(!pickd||d<1){hideArcs();return}
  const reach=c=>Math.max(5,c.yds-slopeYds(c.club,up)); // where the club's own distance comes down at the height of the target

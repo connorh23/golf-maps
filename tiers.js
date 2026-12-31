@@ -198,7 +198,7 @@ const api=window.tiers={trying,ready:new Promise(r=>arrived=r),unreachable:()=>a
   if(!person&&(first||out))askToKeep();
   if(synced)finish();
  },
- seePro:()=>ask({title:'Your clubs are part of Pro',text:[`Set how far you hit 13 clubs, and every shot suggests one, with arcs that show where your clubs land. Pro is ${L.price}.`],buttons:[{text:'Upgrade to Pro',main:true,run:()=>upgrade({kind:'clubs',press:'clubs'})},{text:'Not now'}]})};
+ seePro:()=>ask({title:'Your clubs are part of Pro',text:[`Set how far you hit 13 clubs, and every shot suggests one. The arcs you see when you move a shot will show your distances too. Pro is ${L.price}.`],buttons:[{text:'Upgrade to Pro',main:true,run:()=>upgrade({kind:'clubs',press:'clubs'})},{text:'Not now'}]})};
 addEventListener('account-synced',()=>{if(who){synced=true;finish()}});
 addEventListener('DOMContentLoaded',()=>{
  if(on.data){const b=document.getElementById('my-data');b.hidden=false;b.onclick=yourData;document.getElementById('account').hidden=false;if(!api.account)document.getElementById('sign-in').hidden=true}
