@@ -1,7 +1,7 @@
 // The shots of a round, hole by hole, on the map. Used to enter past rounds and to put any round right afterwards. rounds.js opens it, and app.js loads both together.
 //
 // A shot is where it was played from: {at,club,lie,own,src}. at: [lng,lat]. own: the player picked the lie, so moving the shot leaves it. src: how it was entered.
-// Shots marked while playing also have t, the time in seconds, acc, how exact the phone's place was in meters, and guess: true while the player has not confirmed one that was found automatically.
+// Shots marked while playing also have t, the time in seconds, acc, how exact the phone's place was in meters, and guess: true while the player has not confirmed one that was found automatically. guessClub: the same for a club worked out from the distance.
 // It ends where the next one starts. The last one ends at the hole's `end`, where the ball came to rest on the green, or in the middle of the green until that is known.
 {
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
@@ -24,7 +24,7 @@ async function open(round,index){
   map.addLayer({id:'log',type:'line',source:'log',layout:{'line-cap':'round'},paint:{'line-color':'#fff','line-width':3}});
  }
  if(!panel){panel=el('div',{id:'shotlog'});panel.setAttribute('role','group');document.getElementById('dock').append(panel)}
- draw();
+ draw();if(live)golfLive.shown();
 }
 function clear(){for(const m of[...marks,...tags])m.remove();marks=[];tags=[];map.getSource('log')?.setData({type:'FeatureCollection',features:[]})}
 function close(){trip++;clear();panel?.remove();panel=null}
@@ -59,10 +59,11 @@ function mark(p,more){
  if(h.shots.length>=MOST&&!green)return`A hole can have up to ${MOST} shots.`;
  if(!green&&last&&app.yards(last.at,p)<6&&more.t-(last.t||0)<120)return'That shot is already marked.';
  edit(h=>{
-  if(!h.shots.length){if(!green&&app.yards(p,tee)<60){h.shots.push({...s(),lie:'tee'});sel=0;return}h.shots.push({...shotAt(tee),lie:'tee'})}
+  if(!h.shots.length){if(!green&&app.yards(p,tee)<60){h.shots.push({...s(),lie:'tee'});sel=0;return}h.shots.push({...shotAt(tee),lie:'tee',...(more.guess?{guess:true}:{})})}
   if(green)h.end=round6(p);else h.shots.push(s());sel=h.shots.length-1;
  });
 }
+const sure=s=>{delete s.guess;delete s.guessClub};
 const say=t=>{const e=panel?.querySelector('.log-say');if(e)e.textContent=t};
 
 function draw(){
@@ -75,7 +76,7 @@ function draw(){
   b.onclick=e=>{e.stopPropagation();if(!drag)press?.()};
   b.onkeydown=e=>{const d={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(!d)return;e.preventDefault();e.stopPropagation();const q=map.project(m.getLngLat()),p=map.unproject([q.x+d[0]*4,q.y+d[1]*4]),n=marks.indexOf(m);moved([p.lng,p.lat]);marks[n]?.getElement().focus({preventScroll:true})};
   marks.push(m)};
- h.shots.forEach((s,k)=>spot(s.at,k===sel?'on':'',k+1,`Shot ${k+1}.`,p=>{sel=k;edit(()=>{s.at=round6(p);if(!s.own&&!(k===0&&s.lie==='tee'))s.lie=app.log.lie(p)})},()=>{sel=k;draw()}));
+ h.shots.forEach((s,k)=>spot(s.at,(k===sel?'on':'')+(s.guess?' guess':''),k+1,`Shot ${k+1}${s.guess?', found automatically':''}.`,p=>{sel=k;edit(()=>{sure(s);s.at=round6(p);if(!s.own&&!(k===0&&s.lie==='tee'))s.lie=app.log.lie(p)})},()=>{sel=k;draw()}));
  if(h.shots.length&&h.end)spot(h.end,'end','','Where the ball came to rest on the green.',p=>edit(h=>{h.end=app.log.onGreen(p)?round6(p):h.end;if(!app.log.onGreen(p))draw()}));
  const yds=k=>Math.round(app.yards(h.shots[k].at,to[k]));
  h.shots.forEach((s,k)=>{const d=yds(k);if(d<1)return;tags.push(new maplibregl.Marker({element:el('div',{className:'logtag',textContent:`${k===last&&!h.end?'about ':''}${d} yds`})}).setLngLat([(s.at[0]+to[k][0])/2,(s.at[1]+to[k][1])/2]).addTo(map))});
@@ -100,11 +101,12 @@ function draw(){
    el('button',{type:'button',className:'link',textContent:'Undo',disabled:!past.length,onclick:undo}),el('button',{type:'button',className:'btn main',textContent:'Scorecard',onclick:()=>leave()})),
   el('p',{className:'log-say',textContent:live&&golfLive.message||(live&&!h.shots.length?'At the ball, press Mark tee shot. Or press the map where the shot came to rest.':live&&!h.end?'At the ball, press Mark shot, up to the green.':!h.shots.length?'Press where your tee shot came to rest. It starts from the tees you played.':sel<last?`Press the map to add a shot after shot ${sel+1}.`:!h.end?'Press where each shot came to rest, up to the green.':h.putts==null?'How many putts?':h.score!=null&&!h.auto&&h.score!==known?`The scorecard says ${h.score}. The shots, putts and penalties here make ${known}.`:'Drag a point to move it. Press one to change its club.')}),
   ...(plan?[el('button',{type:'button',className:'btn',textContent:'Start from my plan',onclick:()=>edit(h=>{h.shots=[{...shotAt(plan.tee),lie:'tee'},...plan.pts.slice(0,-1).map(shotAt)];h.end=round6(plan.pts.at(-1));sel=0})})]:[]),
-  ...(s?[el('div',{className:'log-shots'},...h.shots.map((x,k)=>{const b=el('button',{type:'button',onclick:()=>{sel=k;draw()}},el('b',{textContent:k+1}),` ${x.club||'Club?'}`);b.setAttribute('aria-pressed',k===sel);b.setAttribute('aria-label',`Shot ${k+1}, ${x.club||'no club yet'}, ${yds(k)} yards`);return b})),
-   el('div',{className:'log-shot'},pick(`Club for shot ${sel+1}`,[['','Club'],...names.map(n=>[n,n])],s.club,v=>edit(()=>{s.club=v})),pick(`Lie of shot ${sel+1}`,[['','Lie'],...Object.entries(LIES)],s.lie,v=>edit(()=>{s.lie=v;s.own=true})),more)]:[]),
+  ...(s?[el('div',{className:'log-shots'},...h.shots.map((x,k)=>{const b=el('button',{type:'button',onclick:()=>{sel=k;draw()}},el('b',{textContent:k+1}),` ${x.club?x.club+(x.guessClub?'?':''):'Club?'}`);b.setAttribute('aria-pressed',k===sel);if(x.guess||x.guessClub)b.classList.add('guess');b.setAttribute('aria-label',`Shot ${k+1}, ${x.club||'no club yet'}, ${yds(k)} yards`);return b})),
+   el('div',{className:'log-shot'},pick(`Club for shot ${sel+1}`,[['','Club'],...names.map(n=>[n,n])],s.club,v=>edit(()=>{s.club=v;sure(s)})),pick(`Lie of shot ${sel+1}`,[['','Lie'],...Object.entries(LIES)],s.lie,v=>edit(()=>{s.lie=v;s.own=true;delete s.guess})),more)]:[]),
+  ...(s&&(s.guess||s.guessClub)?[el('div',{className:'log-guess'},el('span',{textContent:s.guess?`Is shot ${sel+1} right?`:'Is the club right?'}),el('button',{type:'button',className:'btn',textContent:'Yes',onclick:()=>edit(h=>{sure(s);const k=h.shots.findIndex(x=>x.guess||x.guessClub);if(k>=0)sel=k})}),...(s.guess?[el('button',{type:'button',className:'btn',textContent:'Not a shot',onclick:()=>edit(doing.remove[2])})]:[]),...(h.shots.filter(x=>x.guess||x.guessClub).length>1?[el('button',{type:'button',className:'btn',textContent:'Keep all',onclick:()=>edit(h=>h.shots.forEach(sure))})]:[]))]:[]),
   el('div',{className:'log-steps'},step('Putts','putts',2),step('Pen.','pen',1)),...(live?[golfLive.row(r,i)]:[]));
  if(focus)[...panel.querySelectorAll('[aria-label]')].find(e=>e.getAttribute('aria-label')===focus)?.focus({preventScroll:true});
  panel.querySelector('.log-shots [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
-window.golfShots={refresh,open,mark,shut(){close();app.log.stop()},hole:()=>hole,get index(){return i}};
+window.golfShots={refresh,open,mark,get on(){return panel?r:null},shut(){close();app.log.stop()},hole:()=>hole,get index(){return i}};
 }

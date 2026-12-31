@@ -19,7 +19,7 @@ const server=createServer(async(req,res)=>{
   const file=normalize(join(root,path.replace(/^\/golf-maps\//,'')||'index.html'));
   try{
     if(!path.startsWith('/golf-maps/')||!file.startsWith(normalize(root+sep)))throw 0;
-    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);if(file.endsWith('limits.js')&&(allOn||req.headers['x-fake-clerk']))body=body.toString().replace(/\b(limits|prompts|data|rounds|estimate):false/g,'$1:true');if(release&&file.endsWith('app.js'))body+=release;res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
+    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);if(file.endsWith('limits.js')&&(allOn||req.headers['x-fake-clerk']))body=body.toString().replace(/\b(limits|prompts|data|rounds|estimate|auto):false/g,'$1:true');if(release&&file.endsWith('app.js'))body+=release;res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
   }catch{res.writeHead(404).end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -447,6 +447,46 @@ async function live(){
  await context.close();
  console.log('\u2713 Live');
 }
+// Shots found automatically. A made-up walk over nine holes goes in fix by fix, with the mistakes a phone makes, so the test needs no real time.
+async function auto(){
+ const context=await browser.createBrowserContext();await context.overridePermissions(new URL(base).origin,['geolocation']);
+ const page=await context.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Auto: ${e.message}`));
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:50},...a)}catch{throw Error(`Auto: timed out waiting for ${what}. Page: "${await page.evaluate(()=>['shotlog','rounds'].map(id=>document.getElementById(id)?.textContent.slice(0,300)).join(' | ')).catch(()=>'')}"`)}};
+ const press=async(where,t)=>until(`the button "${t}"`,(w,t)=>{const b=[...document.querySelectorAll(w+' button')].find(b=>(b.getAttribute('aria-label')||b.textContent)===t&&!b.disabled);b?.click();return!!b},where,t);
+ allOn=true;
+ try{
+  await page.goto(`${base}#druids-glen-hole-1`,READY);await until('the hole',()=>window.golfApp?.at().key==='druids-glen/0/1'&&document.querySelectorAll('.spot').length);
+  await page.$eval('#my-rounds',b=>b.click());await press('#rounds','Start a round');
+  await until('the choices',()=>{const s=[...document.querySelectorAll('#rounds label')].find(l=>l.textContent.startsWith('Holes'))?.querySelector('select'),o=[...s?.options||[]].find(o=>/1.*9/.test(o.textContent)&&!/18/.test(o.textContent));if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));[...document.querySelectorAll('#rounds label')].find(l=>/automatically/.test(l.textContent)).querySelector('input').click();return true});
+  await press('#rounds','Start');await until('the round',()=>golfShots.on&&golfApp.log.ready()&&golfLive.track);
+  const out=await page.evaluate(async()=>{
+   let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,gauss=()=>Math.sqrt(-2*Math.log(rnd()))*Math.cos(6.2832*rnd());
+   const yd=[1/(111320*1.09361*Math.cos(47.33*Math.PI/180)),1/(111195*1.09361)],move=(p,x,y)=>[p[0]+x*yd[0],p[1]+y*yd[1]];
+   let t=1.8e9,at=null;const fix=async(p,acc=5)=>{t++;await golfLive.feed({at:move(p,gauss()*2.5,gauss()*2.5),acc,t})};
+   const walk=async(to,speed=1.5)=>{const d=golfDetect.yards(at,to),n=Math.ceil(d/speed),from=at;for(let k=1;k<=n;k++)await fix(from.map((x,i)=>x+(to[i]-x)*k/n));at=to},stay=async s=>{for(let k=0;k<s;k++)await fix(at)};
+   const c=await golfApp.rounds.load('druids-glen'),want=[];
+   for(const h of c.sets[0].holes.slice(0,9)){
+    const a=h.line[0],g=h.green,part=u=>a.map((x,i)=>x+(g[i]-x)*u),spots=[a,...(h.par===3?[]:h.par===4?[part(.6)]:[part(.45),part(.8)])];
+    if(!at)at=a;else await walk(a);
+    for(const p of spots){if(p!==a){await walk(part(.3).map((x,i)=>x+(p[i]-x)*.5));await stay(8);await walk(p)}await stay(35);await fix(move(at,90,0));await fix(move(at,200,50),60)} // a short pause that is no shot, one fix that jumps, and a poor one
+    await walk(g);await stay(60);want.push(spots);
+   }
+   await walk(move(at,60,60));
+   const r=Object.values(JSON.parse(localStorage.getItem('rounds')||'{}'))[0]||golfShots.on,now=golfShots.on;
+   return{want:want.map(l=>l.length),got:now.holes.map(h=>h.shots.length),far:Math.max(...now.holes.flatMap((h,i)=>h.shots.map((s,k)=>want[i][k]?golfDetect.yards(s.at,want[i][k]):0))),ends:now.holes.filter(h=>h.end).length,
+    guess:now.holes.every(h=>h.shots.every((s,k)=>!!s.guess===(k>0)&&s.src==='auto')),track:golfLive.track.length,kept:!!r};
+  });
+  if(out.got.join()!==out.want.join()||out.ends!==9||out.far>6||!out.guess)throw Error(`Auto: the walk was read wrong: ${JSON.stringify(out)}`);
+  await until('the round to be written',()=>!golfRounds.saving);await page.reload(READY);await until('the round after a reload, with its track',()=>window.golfShots?.on&&golfLive.track?.length>100);
+  await press('#shotlog','Dark');await page.mouse.click(200,400);await new Promise(r=>setTimeout(r,1000));if(!await page.$('#dim'))throw Error('Auto: one press ends the dark screen');await page.mouse.click(200,400,{count:2});if(await page.$('#dim'))throw Error('Auto: the dark screen stays');
+  await press('#shotlog','Previous hole');await press('#shotlog','Scorecard');await press('#rounds','Finish round');await until('the finished scorecard',()=>/Round finished/.test(document.querySelector('#rounds[open] .say')?.textContent)&&/check/.test(document.getElementById('rounds').textContent));
+  if(await page.evaluate(()=>localStorage.getItem('track')))throw Error('Auto: where the player walked is still kept after the round');
+  await press('#rounds','Hole 9, 2 shots on the map');await press('#shotlog','Scorecard');await press('#rounds','Hole 1, 2 shots on the map');await press('#shotlog','Keep all');await until('the confirmed shots',()=>!document.querySelector('.logspot.guess')&&golfShots.on.holes[0].shots.every(s=>s.club&&!s.guess&&!s.guessClub));
+  await press('#shotlog','Next hole');await until('hole 2',()=>golfShots.hole().n===2&&document.querySelector('.log-guess'));
+ }finally{allOn=false}
+ await context.close();
+ console.log('\u2713 Auto');
+}
 async function offline(){
  const context=await browser.createBrowserContext(),page=await context.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Offline: ${e.message}`));
  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Offline: timed out waiting for ${what}. Page: "${await page.evaluate(()=>[document.getElementById('offline')?.textContent,document.getElementById('toast')?.textContent,document.getElementById('load')?.textContent,location.href].join(' | ')).catch(()=>'')}"`)}};
@@ -474,7 +514,7 @@ async function offline(){
  console.log('\u2713 Offline');
 }
 try{
-  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap,live,offline},only=process.argv.slice(2); // name some to run just those
+  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap,live,auto,offline},only=process.argv.slice(2); // name some to run just those
   for(const[name,run]of Object.entries(parts))if(!only.length||only.includes(name))await run();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();

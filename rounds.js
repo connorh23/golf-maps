@@ -139,8 +139,8 @@ function add(kept,note,live){ // live: a round that starts now. kept: what stays
  const teeRow=field('Tees',tee),thenRow=field('Then',then),nameRow=field('Name',name),parRow=field('Par',par),totalRow=field('Total',total),ratings=ratingRows();let c=null,all=[],turn=0,before=[];
  const way=el('div',{className:'seg'},...[[false,'Hole by hole'],[true,'Just the total']].map(([v,textContent])=>el('button',{type:'button',textContent,onclick:()=>{quick=v;drawWay()}})));way.setAttribute('role','group');way.setAttribute('aria-label','How to enter the score');
  const more=button('Save, add more',()=>make(true)),go=button('',()=>make(false),'main'),other=()=>course.value===OTHER;
- const practice=el('input',{type:'checkbox'}),practiceRow=el('label',{className:'tick'},practice,el('span',{},'Practice round',el('small',{textContent:'Keeps slopes and heights on. The Rules of Golf don\u2019t allow them in a real round.'})));
- if(live)quick=false;
+ const auto=el('input',{type:'checkbox',disabled:!tiers.auto}),autoRow=el('label',{className:'tick'},auto,el('span',{},'Find my shots automatically',el('small',{textContent:tiers.auto?'Being tested. Your location is read all the time and the screen stays on, which uses a lot of battery. Check the shots afterwards.':'Part of Pro.'}))),place=el('p',{className:'soft'}),practice=el('input',{type:'checkbox'}),practiceRow=el('label',{className:'tick'},practice,el('span',{},'Practice round',el('small',{textContent:'Keeps slopes and heights on. The Rules of Golf don\u2019t allow them in a real round.'})));
+ if(live)quick=false;(auto.onchange=()=>{place.textContent=auto.checked?'The places of your shots are kept with the round. Where you walked stays on this device and is deleted when you finish the round.':'Your location is only read when you press a button for it. The places of your shots are kept with the round.'})();
  const drawWay=()=>{[...way.children].forEach((b,i)=>b.setAttribute('aria-pressed',quick===!!i));totalRow.hidden=more.hidden=!quick;parRow.hidden=!quick||!other();go.textContent=live?'Start':quick?'Save':'Fill in the scorecard'};
  const courses=app.list();choice(course,[...courses.map(c=>[c.id,c.name]),...(live?[]:[[OTHER,'A course that isn\u2019t listed']])],kept?.course||(courses.some(c=>c.id===now?.id)?now.id:courses[0].id));
  const count=()=>+first.value,oneSet=()=>{const p=all[first.value],q=!thenRow.hidden&&then.value!==''?all[then.value]:null;return p&&(!q||q.k===p.k)};
@@ -168,7 +168,7 @@ function add(kept,note,live){ // live: a round that starts now. kept: what stays
   const sum=+total.value,low=holes.length*2,high=holes.length*MAX.score;if(quick&&!(Number.isInteger(sum)&&sum>=low&&sum<=high))return no(`Type the total score, ${low} to ${high}.`,total);
   const p=+par.value,parOk=Number.isInteger(p)&&p>=holes.length*3&&p<=holes.length*5;if(quick&&other()&&par.value.trim()&&!parOk)return no(`Par for ${holes.length} holes is ${holes.length*3} to ${holes.length*5}.`,par);
   const rating=ratings.get();if(rating===undefined)return no('The course rating is a number like 72.4, and the slope is 55 to 155. Leave both empty if you don\u2019t have them.',ratings.rows[1].querySelector('[aria-invalid=true],input'));
-  const r={v:1,id:crypto.randomUUID(),course:c?.id||null,name:c?.name||called,played:date.value,tee:teeUsed,mode:live?'manual':'past',done:!live,...(live&&practice.checked?{practice:true}:{}),at:Date.now(),total:quick?sum:null,par:quick&&other()&&parOk?p:null,rating,
+  const r={v:1,id:crypto.randomUUID(),course:c?.id||null,name:c?.name||called,played:date.value,tee:teeUsed,mode:live?'manual':'past',done:!live,...(live&&practice.checked?{practice:true}:{}),...(live&&auto.checked?{mode:'auto'}:{}),at:Date.now(),total:quick?sum:null,par:quick&&other()&&parOk?p:null,rating,
    holes:holes.map(h=>({...h,score:null,putts:null,pen:0,shots:[],at:0}))};
   if(live){await save(r);if(failed)return;box.close();golfLive.start(r);return}
   if(!quick){card(r,'',true);save(r);return}
@@ -179,7 +179,7 @@ function add(kept,note,live){ // live: a round that starts now. kept: what stays
  }
  total.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();make(true)}};
  const dateRow=field('Date',date);if(live)way.hidden=dateRow.hidden=true;
- show(live?'Start a round':'Add a past round',[way,el('div',{className:'rounds-form'},field('Course',course),nameRow,known,dateRow,field('Holes',first),thenRow,teeRow,totalRow,parRow,...ratings.rows),...(live?[practiceRow,el('p',{className:'soft',textContent:'Your location is only read when you press a button for it. The places of your shots are kept with the round.'})]:[])],[button('Back',list),more,go]);
+ show(live?'Start a round':'Add a past round',[way,el('div',{className:'rounds-form'},field('Course',course),nameRow,known,dateRow,field('Holes',first),thenRow,teeRow,totalRow,parRow,...ratings.rows),...(live?[practiceRow,...(tiers.on.auto?[autoRow]:[]),place]:[])],[button('Back',list),more,go]);
  const fresh=!!kept;load();if(note){tell(note)}if(fresh)date.focus();
  mineHere().then(l=>{before=l.filter(r=>!r.course).sort((a,b)=>b.at-a.at);known.replaceChildren(...[...new Set(before.map(r=>r.name))].map(value=>el('option',{value})))},()=>{});
 }
@@ -205,7 +205,7 @@ function card(r,note,fresh){
  const facts=h=>[h.par&&`Par ${h.par}`,h.yds&&`${h.yds} yds`].filter(Boolean).join('\n');
  const line=(h,i)=>{
   const what=el('small',{textContent:facts(h)}),open=el('button',{type:'button',disabled:!r.course,onclick:()=>{box.close();golfShots.open(r,i)}},el('b',{className:'num',textContent:h.n}),what),head=el('th',{scope:'row'},open);
-  open.setAttribute('aria-label',!r.course?`Hole ${h.n}`:`Hole ${h.n}, ${h.shots.length?`${h.shots.length} shots on the map`:'add shots on the map'}`);if(h.shots.length)what.append(el('em',{textContent:`\n${h.shots.length} ${h.shots.length===1?'shot':'shots'}`}));
+  open.setAttribute('aria-label',!r.course?`Hole ${h.n}`:`Hole ${h.n}, ${h.shots.length?`${h.shots.length} shots on the map`:'add shots on the map'}`);if(h.shots.length){const n=h.shots.filter(s=>s.guess||s.guessClub).length;what.append(el('em',{textContent:`\n${h.shots.length} ${h.shots.length===1?'shot':'shots'}${n?`, check ${n}`:''}`}))}
   if(!h.par||h.ownPar){ // no par on the map: the player can say
    const s=el('select');s.setAttribute('aria-label',`Hole ${h.n}, par`);choice(s,[['','Par ?'],...[3,4,5,6].map(p=>[p,'Par '+p])],h.par||'');s.onchange=()=>{h.par=+s.value||null;h.ownPar=true;touched(h)};
    what.textContent=h.yds?h.yds+' yds':'';head.append(s)}
@@ -231,7 +231,7 @@ function card(r,note,fresh){
  const ratings=ratingRows(()=>{const v=ratings.get();if(v!==undefined){r.rating=v;save(r)}});ratings.draw(null,r.rating||null);
  const table=el('table',{},el('thead',{},el('tr',{},...[r.course?'Shots':'Hole','Score','','Putts','Pen.'].map(t=>el(t?'th':'td',{textContent:t,...(t?{scope:'col'}:{})})))),body);
  show(r.name,[el('div',{className:'rounds-form two'},field('Date',date),teeRow,totalRow,parRow,...ratings.rows),totalSay,all,holes],[
-  button('Delete',async()=>{try{await writing;shown=false;if(golfLive.is(r)||r.done===false)golfLive.stop();await store.remove(r.id);await sync.removed(r.id)}catch(e){console.warn(e);tell('The round could not be deleted.');return}await list();tell('Round deleted.',{text:'Undo',run:async()=>{await save(r);list()}})},'danger'),...(r.done===false?[button('Map',()=>{box.close();golfLive.resume(r)}),button('Finish round',()=>golfLive.finish(r),'main')]:[button('Done',list,'main')])]);
+  button('Delete',async()=>{try{await writing;shown=false;if(golfLive.is(r)||r.done===false)golfLive.stop();await store.remove(r.id);await sync.removed(r.id)}catch(e){console.warn(e);tell('The round could not be deleted.');return}await list();tell('Round deleted.',{text:'Undo',run:async()=>{await save(r);list()}})},'danger'),...(r.done===false&&golfLive.track&&golfLive.is(r)?[button('Save track',golfLive.saveTrack)]:[]),...(r.done===false?[button('Map',()=>{box.close();golfLive.resume(r)}),button('Finish round',()=>golfLive.finish(r),'main')]:[button('Done',list,'main')])]);
  holes.append(...(r.course?[el('p',{className:'soft',textContent:'Press a hole number to put its shots on the map.'})]:[]),table,warn);draw();box.dataset.at=r.id;if(note)tell(note);if(fresh)boxes.score[0].focus();
  if(!r.course)return;
  const me=trip,oneSet=r.holes.every(h=>h.k===r.holes[0].k);app.load(r.course).then(c=>{ // the tees can only be changed while the course's file is there
