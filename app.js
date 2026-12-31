@@ -848,7 +848,7 @@ let relief=1.5,artMpp=0,detail=null,detailJob=0,reliefTimer=0;
 const readArt=()=>{try{art=localStorage.getItem('rendering')!=='0';const r=localStorage.getItem('relief');if(r!==null&&+r>=0&&+r<=3)relief=+r}catch{}};readArt();
 $('relief').value=relief;
 const dropLayer=id=>{if(id&&map.getLayer(id)){map.removeLayer(id);map.removeSource(id)}};
-function clearDetail(){detailJob++;detail=null;dropLayer('art-detail')}
+let detailDraw=null;function clearDetail(){detailJob++;detail=null;detailDraw?.drop();dropLayer('art-detail')}
 const drawn=()=>{if($('load').textContent==='Drawing the hole')status('')}; // leaves any other message up
 function clearArt(){drawn();artJob++;artView=null;clearDetail();dropLayer(artLayer);artLayer='';dropOld()}
 // The drawing on screen stays while the map moves to another hole, until that hole's own drawing covers it. Each drawing is a layer of its own, art-1, art-2 and so on.
@@ -1020,7 +1020,7 @@ async function drawArt(){
 // Zoomed well in, draw the part in view again at full sharpness on top.
 async function drawDetail(){
  const mpp=perPx()*.3048006096;
- if(tilt.active()||!artOn()||!hole||!artLayer||mpp>artMpp*.62){if(detail)clearDetail();return}
+ if(tilt.active()||!artOn()||!hole||!artLayer||mpp>artMpp*.62){clearDetail();return}
  const box=map.getContainer(),at=map.getCenter(),br=map.getBearing(),w=box.clientWidth*mpp,h=box.clientHeight*mpp;
  if(detail&&detail.relief===relief&&Math.abs(detail.br-br)<1&&mpp/detail.mpp>.6&&mpp/detail.mpp<1.6){
   const b=br*RAD,dx=(at.lng-detail.at.lng)*Math.cos(at.lat*RAD)*111320,dy=(detail.at.lat-at.lat)*111195;
@@ -1028,12 +1028,12 @@ async function drawDetail(){
  const me=++detailJob,W=w*1.4,H=h*1.4,px=Math.min(Math.min(2,devicePixelRatio||1)*1.1/mpp,2600/Math.max(W,H));
  try{
   await new Promise(r=>setTimeout(r,60));if(me!==detailJob)return;
-  const r=await renderHole(sceneOf(course),{lon:at.lng,lat:at.lat,bearing:br,w:W,h:H,px,img:course.img,relief},features,hole);
+  const r=await(detailDraw=renderHole(sceneOf(course),{lon:at.lng,lat:at.lat,bearing:br,w:W,h:H,px,img:course.img,relief},features,hole));
   if(me!==detailJob||!artLayer)return;
   dropLayer('art-detail');detail={at,br,mpp,w:W,h:H,relief};
   map.addSource('art-detail',{type:'canvas',canvas:r.canvas,coordinates:r.corners,animate:false});
   map.addLayer({id:'art-detail',type:'raster',source:'art-detail',paint:{'raster-fade-duration':0}},'under-elev');
- }catch(e){console.error(e)}
+ }catch(e){if(me===detailJob)console.error(e)}
 }
 
 // Courses that have every word of the search in their name or city, in any order. Accents, apostrophes and other marks don't count.
