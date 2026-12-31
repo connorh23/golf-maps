@@ -10,21 +10,21 @@ const makeTilt=(map,app)=>{
 
  // ---- controls
  const on=document.getElementById('tilt'),heights=document.getElementById('heights');
- for(const t of[1,2,3,5]){const b=document.createElement('button');b.type='button';b.textContent=t+'×';b.dataset.t=t;b.setAttribute('aria-label',t===1?'Real height':`${t} times real height`);b.onclick=()=>{times=t;try{localStorage.setItem('height3d',t)}catch{}paint();lift();nudges=2;settle()};heights.append(b)}
+ for(const t of[1,2,3,5]){const b=document.createElement('button');b.type='button';b.textContent=t+'×';b.dataset.t=t;b.setAttribute('aria-label',t===1?'Real height':`${t} times real height`);b.onclick=()=>{times=t;try{localStorage.setItem('height3d',t)}catch{}nudges=0;map._elevationFreeze=map.isMoving();paint();lift()};heights.append(b)}
  function paint(){
   const up=active()&&app.on();on.hidden=!app.hole();heights.hidden=!up;on.setAttribute('aria-pressed',up);for(const b of heights.children)if(b.dataset.t)b.setAttribute('aria-pressed',+b.dataset.t===times);
   if(up!==was){was=up;app.changed()}
  }
  on.onclick=async()=>{
-  wanted=!active();if(wanted){hint();await ground(true);nudges=2;if(fly())return}
-  const v=app.view();map.easeTo({pitch:wanted?VIEW:0,...(v?{center:v.center,zoom:v.zoom,bearing:v.bearing}:{}),duration:still?0:1600,essential:true})};
+  wanted=!active();nudges=0;if(wanted){hint();await ground(true)} // the spot in the middle of the map stays there, at the same zoom
+  map.easeTo({pitch:wanted?VIEW:0,duration:still?0:1600,essential:true})};
  // Once on each device: how to tilt without the button.
  function hint(){
   try{if(localStorage.getItem('tiltTold'))return;localStorage.setItem('tiltTold','1')}catch{return}
   app.say(matchMedia('(pointer:coarse)').matches?'You can also tilt with two fingers. Twist them to turn the map.':'You can also hold the right mouse button and drag to tilt and turn the map.')}
 
- // The tilted camera that shows the whole hole in the clear part of the map. The height of the middle of the view stays as it is now during the move.
- function solve(base){
+ // The tilted camera that shows the whole hole in the clear part of the map.
+ function solve(){
   const h=app.hole(),v=app.view(),s=scene;if(!h||!v||!s||demId!==app.id())return null;
   const e=map.getContainer(),W=e.clientWidth,H=e.clientHeight,tall=H>W,b=v.bearing*RAD,cb=Math.cos(b),sb=Math.sin(b),D=H/2/Math.tan(map.transform._fov/2),c=Math.cos(VIEW*RAD),q=Math.sin(VIEW*RAD);
   const P=[...h.fit,...h.line].map(p=>{const x=(p[0]-s.w)*s.kx,y=(s.n-p[1])*s.ky;return[x*cb+y*sb,x*sb-y*cb,land(s,x,y)*times]}),level=P.reduce((n,p)=>n+p[2],0)/P.length;for(const p of P)p[2]-=level; // metres right, away and up from the hole's middle height
@@ -34,12 +34,13 @@ const makeTilt=(map,app)=>{
    const S=P.map(p=>{const X=(p[0]-r)*k,Y=(p[1]-f)*k,Z=p[2]*k,w=Math.max(.2*D,D+Y*q-Z*c);return[X*D/w,(Y*c+Z*q)*D/w]}),X=S.map(p=>p[0]),Y=S.map(p=>p[1]),x0=Math.min(...X),x1=Math.max(...X),y0=Math.min(...Y),y1=Math.max(...Y);
    r+=((x0+x1)/2-(left-right)/2)/k*.6;f+=((y0+y1)/2-(low-top)/2)/k/c*.35;
    k*=clamp(Math.min((W-left-right)/(x1-x0||1),(H-top-low)/(y1-y0||1)),.7,1.4)**.4}
-  // The same camera, told by where it looks at the height `base` in place of `level`.
-  const rise=level-base,far=D/k+rise/c;f+=rise*q/c;k=D/Math.max(20,far);
-  const x=r*cb+f*sb,y=r*sb-f*cb,lat=s.n-y/s.ky;
-  return{center:[s.w+x/s.kx,lat],zoom:Math.log2(k*2*Math.PI*6378137*Math.cos(lat*RAD)/512),bearing:v.bearing,pitch:VIEW}}
+  // The library tells a camera by the ground it looks at, so follow the line of sight from the camera down to the ground.
+  const far=D/k,spot=d=>{const ahead=f+(d-far)*q;return[r*cb+ahead*sb,r*sb-ahead*cb]};let d=far*.2;
+  while(d<far*3&&level+(far-d)*c>land(s,...spot(d))*times)d+=1;
+  const[x,y]=spot(d),lat=s.n-y/s.ky;
+  return{center:[s.w+x/s.kx,lat],zoom:Math.log2(D/d*2*Math.PI*6378137*Math.cos(lat*RAD)/512),bearing:v.bearing,pitch:VIEW}}
  let nudges=0; // how often the camera may still be put right
- function fly(ms=1500){const to=!app.green()&&map.terrain&&!midMove()&&solve(map.transform.elevation);if(!to)return false;map.easeTo({...to,duration:still?0:ms,freezeElevation:true,essential:true});return true}
+ function fly(ms=1500){const to=!app.green()&&map.terrain&&!midMove()&&solve();if(!to)return false;map.easeTo({...to,duration:still?0:ms,essential:true});return true}
  // Look again once the move is over, in case the ground arrived late.
  function settle(){
   if(!nudges||!wanted||app.green()||!map.terrain||rise<1||map.getPitch()<30)return;nudges--;
@@ -199,12 +200,17 @@ const makeTilt=(map,app)=>{
  map.on('pitch',nextFrame);
  map.on('pitchend',e=>{if(e.originalEvent&&app.on()&&!app.green())wanted=active()});
  map.on('moveend',()=>{
+  if(map.terrain&&!map.isMoving())map._elevationFreeze=false; // the library leaves this on after a move, and the camera would then not follow the ground when its height changes
   if(map.terrain&&map.getPitch()<.5){map.setTerrain(null);lift()}
   if(!app.on()&&map.getPitch()<.5&&map.getMaxPitch())map.setMaxPitch(0); // only a hole with terrain can be tilted
   if(app.on()&&map.getPitch()>.5&&!map.terrain)ground();
   paint();setTimeout(()=>{if(!map.isMoving())settle()},30)});
+ // Markers find their place on a move. The ground also shifts under them when its height changes or finer heights arrive, so tell them then too.
+ let stood='',finer=false;const stand=()=>{const now=map.terrain?map.transform.elevation+','+map.terrain.exaggeration:'';if(now!==stood&&!map.isMoving()){stood=now;map.fire('move')}};
+ map.on('render',stand);map.on('data',e=>{if(e.sourceId==='ground'&&e.tile)finer=true});
+ map.on('idle',()=>{if(finer&&map.terrain){finer=false;map.fire('move')}}); // once for each batch: a move leads to another idle
  return{active,refresh,colors,read:()=>{read();paint();lift()},
   pitch:()=>{if(!app.on()||!wanted)return 0;nudges=2;return VIEW}, // for a move to a hole
   fly:()=>app.on()&&wanted&&map.getPitch()>30&&(nudges=2,fly()), // the same, when the ground is already there
-  state:()=>({pitch:map.getPitch(),ground:!!map.terrain,height:map.terrain?.exaggeration??0,trees:shown?.n??0,moving:map.isMoving()})}; // for the site checks
+  state:()=>({at:map.getCenter().toArray(),zoom:map.getZoom(),pitch:map.getPitch(),ground:!!map.terrain,height:map.terrain?.exaggeration??0,trees:shown?.n??0,moving:map.isMoving()})}; // for the site checks
 };
