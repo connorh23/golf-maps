@@ -96,6 +96,26 @@ try {
     is('sync.js: and is still there after the next sync', Object.keys(JSON.parse(other.kept.get('plans'))).length, 2);
   }
 
+  // Rounds
+  const R = (n, base = 0, data = 'x') => [`round-000${n}`, { base, played: '2026-06-01', course: 'one', data }], put = async (user, n, base, data) => { const [id, body] = R(n, base, data), r = await go('PUT', '/api/rounds/' + id, { user, body }); return [r.status, await r.json()]; };
+  const news = async (user, since = 0) => (await (await go('GET', '/api/rounds?since=' + since, { user })).json()).rounds.map(r => [r.id.at(-1), r.rev, r.gone, r.data].join());
+  is('a round is saved, and changed', [await put('golfer', 1), await put('golfer', 2), await put('golfer', 1, 1, 'y')], [[200, { rev: 1 }], [200, { rev: 2 }], [200, { rev: 3 }]]);
+  is('another device asks for what is new', [await news('golfer'), await news('golfer', 2), await news('golfer', 3)], [['2,2,0,x', '1,3,0,y'], ['1,3,0,y'], []]);
+  is('a change made on an old copy is not saved, and shows what is there', await put('golfer', 1, 1, 'z'), [409, { error: 'changed', round: { id: 'round-0001', rev: 3, gone: 0, data: 'y' } }]);
+  is('players see only their own rounds', await news('someone'), []);
+  is('a deleted round tells the other devices, and holds nothing', [(await (await go('DELETE', '/api/rounds/round-0001', { user: 'golfer' })).json()).rev, await news('golfer', 3)], [4, ['1,4,1,']]);
+  is('and can be brought back', await put('golfer', 1, 4, 'y'), [200, { rev: 5 }]);
+  is('a free account holds 5 rounds', [(await put('golfer', 3))[0], (await put('golfer', 4))[0], (await put('golfer', 5))[0], await put('golfer', 6), (await put('golfer', 5, 8, 'w'))[0]], [200, 200, 200, [403, { error: 'rounds-full' }], 200]);
+  is('rounds that make no sense are refused', [await st('PUT', '/api/rounds/round-0007', { user: 'golfer', body: { base: 0, played: 'June', course: null, data: 'x' } }), await st('PUT', '/api/rounds/round-0007', { user: 'golfer', body: { ...R(7)[1], data: 'x'.repeat(16001) } }), await st('PUT', '/api/rounds/..%2Fx', { user: 'golfer', body: R(7)[1] }), await st('GET', '/api/rounds')], [400, 400, 400, 401]);
+  is('rounds are in the download and go with the account', [(await (await go('GET', '/api/data', { user: 'golfer' })).json()).rounds.length, await st('DELETE', '/api/data', { user: 'golfer' }), await news('golfer')], [5, 200, []]);
+
+  {
+    const box = {}; vm.runInNewContext(readFileSync(join(root, 'roundsync.js'), 'utf8'), Object.assign(box, { console })); const { pack, unpack, merge } = box.golfRoundSync;
+    const shot = i => ({ at: [-122.065978 + i / 1e4, 47.333264 + i / 1e4].map(x => Math.round(x * 1e6) / 1e6), club: '7 iron', lie: 'fairway', own: false, src: 'tap', ...(i % 2 ? { t: 1782000000 + i, acc: 5 } : { guess: true }) }), hole = (n, score, at) => ({ k: 0, n, par: 4, yds: 400, hcp: n, score, putts: 2, pen: 0, auto: true, ownPar: false, at, shots: [shot(n), shot(n + 1), shot(n + 2)], end: [-122.07, 47.33] });
+    const r = (at, scores, more = {}) => ({ v: 1, id: 'round-0001', course: 'one', name: 'One', played: '2026-06-01', tee: { id: 'gold', name: 'Gold' }, mode: 'past', done: true, at, total: null, par: null, rating: { who: 'own', cr: 72, slope: 113 }, ...more, holes: Array.from({ length: 18 }, (_, i) => hole(i + 1, ...(scores[i] ?? [4, 1.7e12]))) });
+    const one = r(1.7e12, []), small = pack(one); is('a packed round comes back the same, and is small', [JSON.stringify(unpack(small)) === JSON.stringify(one), small.length < JSON.stringify(one).length / 3.5], [true, true]);
+    const two = merge(r(1.8e12, [[7, 1.8e12]], { name: 'Old' }), r(1.9e12, [, [6, 1.9e12]], { name: 'New' })); is('two changed copies: the newer score of each hole, and the newer name', [two.name, two.holes[0].score, two.holes[1].score, two.holes[2].score], ['New', 7, 6, 4]);
+  }
   is('checkout gives a Stripe page', (await (await go('POST', '/api/checkout', { user: 'a' })).json()).url?.startsWith('https://pay.example'), true);
   is('checkout carries the player', calls.at(-1)[2].includes('client_reference_id=a') && calls.at(-1)[2].includes('price_1') && decodeURIComponent(calls.at(-1)[2]).includes('subscription_data[metadata][user_id]=a'), true);
   is('the monthly price can be chosen, and the page before it is closed', [await st('POST', '/api/checkout', { user: 'a', body: { every: 'month' } }), calls.at(-1)[2].includes('price_2'), sessions.cs_1.status, sessions.cs_2.status], [200, true, 'expired', 'open']);
@@ -127,8 +147,8 @@ try {
   is('late message does not reopen it', await st('GET', '/topo/paid-course.json', { user: 'a' }), 403);
   sub('sub_2', 'a', 'active', T() + YEAR); await hook('customer.subscription.created', 'sub_2', 'evt_3'); await hook('customer.subscription.updated', 'sub_1', 'evt_4');
   is('old subscription does not close a new one', (await (await go('GET', '/api/me', { user: 'a' })).json()).pro, true);
-  is('everything held about a player', Object.keys(await (await go('GET', '/api/data', { user: 'a' })).json()), ['items', 'pro']);
-  is('a player deletes their data', [await st('DELETE', '/api/data', { user: 'free' }), await (await go('GET', '/api/data', { user: 'free' })).json()], [200, { items: {}, pro: [] }]);
+  is('everything held about a player', Object.keys(await (await go('GET', '/api/data', { user: 'a' })).json()), ['items', 'pro', 'rounds']);
+  is('a player deletes their data', [await st('DELETE', '/api/data', { user: 'free' }), await (await go('GET', '/api/data', { user: 'free' })).json()], [200, { items: {}, pro: [], rounds: [] }]);
   is('nobody deletes without signing in', await st('DELETE', '/api/data'), 401);
   is('billing page', await st('POST', '/api/portal', { user: 'a' }), 200);
 

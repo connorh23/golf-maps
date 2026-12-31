@@ -1253,12 +1253,19 @@ addEventListener('account-data',e=>{
 let noted='';
 addEventListener('account-note',e=>{const{text,kind}=e.detail;$('sync-note').textContent=text;if(kind==='full'&&text&&text!==noted)oops(text);noted=text});
 // My rounds comes in its own files, which load the first time it is opened.
+let roundsFiles=null;
+function loadRounds(){
+ const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
+ const js=src=>load(el('script',{src}));
+ return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js')]).catch(e=>{roundsFiles=null;throw e});
+}
 async function openRounds(){
  drawer(false);
- const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
- try{if(!window.golfRounds)await Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),load(el('script',{src:'rounds.js'})),load(el('script',{src:'shots.js'})),load(el('script',{src:'handicap.js'}))])}catch{oops('Your rounds did not open. Check your connection.',openRounds);return}
+ try{await loadRounds()}catch{oops('Your rounds did not open. Check your connection.',openRounds);return}
  golfRounds.open();
 }
+// Rounds that have not reached the account yet, from a course without a signal for example, are sent when the app is next open.
+addEventListener('account-synced',()=>{try{if(cloud&&tiers.on.rounds&&!roundsFiles&&JSON.parse(localStorage.getItem('roundsHere'))?.unsent)loadRounds().then(()=>golfRounds.sync(),()=>{})}catch{}});
 $('my-rounds').hidden=!tiers.on.rounds;$('my-rounds').onclick=()=>{if(courses.length)openRounds()};
 $('q').oninput=()=>drawList();
 $('q').onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)return;const l=found();if(l.length===1){$('q').blur();go(l[0].id)}};

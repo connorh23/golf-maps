@@ -53,6 +53,20 @@ try {
   await b.press(`Delete the plan at ${one.name}`); await b.press('Delete'); await b.plans([key(two) + 1]); await server('only the second course', has([[two, 1]]));
   console.log('✓ One course at a time on two devices');
 
+  // A round goes from one device to another, a change made on both is put together, and a deletion arrives.
+  const c = await device('Third device'), kept = async (d, want, test) => { for (let i = 0; ; i++) { const l = await d.page.evaluate(async () => { try { await golfRounds.sync(); return (await golfRounds.kept()).map(r => ({ name: r.name, total: r.total, holes: r.holes.map(h => h.score) })); } catch (e) { return String(e); } }); if (Array.isArray(l) && test(l)) return; if (i > 60) throw Error(`Expected ${want}, got ${JSON.stringify(l)}`); await new Promise(r => setTimeout(r, 250)); } };
+  const rounds = async d => { await d.until('the button', () => !document.getElementById('my-rounds').hidden && document.querySelectorAll('#list li').length > 9); await d.click('my-rounds'); await d.until('My rounds', () => document.querySelector('.handicap-row')); };
+  const inRounds = async (d, t) => { await d.until(`the button "${t}"`, t => { const x = [...document.querySelectorAll('#rounds button')].find(b => (b.textContent === t || b.querySelector('b')?.textContent === t) && !b.disabled); x?.click(); return !!x; }, t); };
+  const type = (d, name, value) => d.until(`the box for ${name}`, (n, v) => { const e = document.querySelector(`#rounds[open] [aria-label="${n}"]`); if (!e) return false; e.value = v; e.dispatchEvent(new Event('input')); return true; }, name, value);
+  await c.page.goto(local.home + '/', READY); await c.until('sign-in', () => tiers.account); await c.click('sign-in'); await c.until('the account', () => tiers.user);
+  await rounds(b); await inRounds(b, 'Add a past round'); await inRounds(b, 'Fill in the scorecard'); await type(b, 'Hole 1, score', '5');
+  await kept(b, 'the round on this device', l => l.length === 1 && l[0].holes[0] === 5); await rounds(c); await kept(c, 'the round on the other device', l => l.length === 1 && l[0].holes[0] === 5);
+  await c.page.evaluate(() => golfRounds.kept().then(l => golfRounds.card(l[0]))); await c.page.setOfflineMode(true); await type(c, 'Hole 2, score', '6'); await type(b, 'Hole 3, score', '7'); await kept(b, 'the third hole', l => l[0].holes[2] === 7);
+  await c.page.setOfflineMode(false); await kept(c, 'both changes', l => l[0].holes.slice(0, 3).join() === '5,6,7'); await kept(b, 'both changes', l => l[0].holes.slice(0, 3).join() === '5,6,7');
+  await c.until('word of the other change', () => /another device/.test(document.querySelector('.say')?.textContent)); await inRounds(c, 'Delete'); await c.until('the round gone', () => document.querySelector('.rounds-list') === null && document.querySelector('.handicap-row'));
+  await kept(c, 'no rounds', l => !l.length); await kept(b, 'no rounds', l => !l.length); await b.page.evaluate(() => document.getElementById('rounds').close()); await c.page.close();
+  console.log('✓ Rounds on two devices');
+
   // The window about plans that are only here comes once. Deleting the old course's plans above made room, so a refusal is acted out.
   const windowOpen = () => !!document.querySelector('#ask[open]'), refuse = () => dispatchEvent(new CustomEvent('account-refused', { detail: ['other-course/0/1'] }));
   await b.page.evaluate(refuse); await b.press('Keep it this way'); await b.page.evaluate(refuse); await new Promise(r => setTimeout(r, 300));

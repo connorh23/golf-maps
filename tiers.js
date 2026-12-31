@@ -196,14 +196,14 @@ function holeOpened(){const{id,locked}=golfApp.at();if(on.pro&&locked)setTimeout
 
 // Signing out leaves the player's things in this browser, so ask what should happen to them. The page may have been loaded again since, or the sign-in may have run out.
 function askToKeep(){
- const s=get('synced'),mine=accountSync.count();if(!on.data||leaving||!s?.user||get('kept')===s.user||!mine.total)return;
- const lost=accountSync.unsent();
- ask({title:'You\u2019re signed out',text:[`This browser still has ${mine.text} from your account. If other people use this device, remove everything.`,...(lost?[`${many(lost,'change')} ${lost===1?'has':'have'} not reached your account, and would be lost if you remove everything now. Sign in again to save ${lost===1?'it':'them'}.`]:[]),...(on.rounds?['Any rounds here are only in this browser, so removing everything deletes them.']:[])],
+ const s=get('synced'),mine=accountSync.count(),rounds=on.rounds&&cloud&&get('roundsHere')||{n:0,unsent:0};if(!on.data||leaving||!s?.user||get('kept')===s.user||!mine.total&&!rounds.n)return;
+ const lost=accountSync.unsent()+rounds.unsent,has=[mine.text,rounds.n&&many(rounds.n,'round')].filter(Boolean).join(', and ');
+ ask({title:'You\u2019re signed out',text:[`This browser still has ${has} from your account. If other people use this device, remove everything.`,...(lost?[`${many(lost,'change')} ${lost===1?'has':'have'} not reached your account, and would be lost if you remove everything now. Sign in again to save ${lost===1?'it':'them'}.`]:[]),...(on.rounds&&!cloud?['Any rounds here are only in this browser, so removing everything deletes them.']:[])],
   buttons:[{text:'Remove from this browser',main:!lost,run:wipe},{text:'Keep them here',run:()=>put('kept',s.user)},{text:'Sign in again',main:!!lost,run:signIn}]});
 }
 async function wipe(){
  leaving=true;accountSync.clear();if(!trying)await new Promise(r=>{const d=indexedDB.deleteDatabase('dogleg-rounds');d.onsuccess=d.onerror=d.onblocked=r;setTimeout(r,2000)});
- for(const k of['rounds','handicap','rated','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
+ for(const k of['rounds','roundsHere','roundsAt','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
 }
 
 const TIER_NAMES={guest:'Guest',free:'Free',pro:'Pro'};
@@ -228,7 +228,7 @@ async function download(){
 }
 function removeAccount(){
  const n=planCount();
- ask({title:'Delete your account?',text:[`Your account${n?`, ${many(n,'saved plan')}`:''}, clubs, favorites and settings will be deleted from here and from our records. This can\u2019t be undone.`,...(tier==='pro'&&on.pro?['Pro ends right away.']:[])],buttons:[{text:'Delete my account',danger:true,run:async()=>{
+ ask({title:'Delete your account?',text:[`Your account${n?`, ${many(n,'saved plan')}`:''}, ${on.rounds&&cloud?'rounds, ':''}clubs, favorites and settings will be deleted from here and from our records. This can\u2019t be undone.`,...(tier==='pro'&&on.pro?['Pro ends right away.']:[])],buttons:[{text:'Delete my account',danger:true,run:async()=>{
   leaving=true;
   try{
    if(await api.account.remove()===false)ask({title:'Your account is deleted',text:'Some of your saved plans could not be removed from our records just now. You won\u2019t be charged again. This browser will be emptied.',buttons:[{text:'OK',main:true,run:wipe}]});
@@ -262,7 +262,7 @@ const api=window.tiers={trying,ready:new Promise(r=>arrived=r),unreachable:()=>a
  // Map files that only Pro gets are asked for with proof of who is asking, where there is a server to check it.
  file:path=>cloud&&on.pro&&isPro()&&/^(topo\/.*\.json|scene\/.*\.png)$/.test(path)?cloud.file(path):fetch(path),
  on,check,stopSave,roundsFull,saved,favorited,holeOpened,say,late,seePro,calm:()=>{if(note?.bad)hush()},account:null,
- get tier(){return tier},get terrain(){return isPro()},get clubs(){return isPro()},
+ get tier(){return tier},get user(){return who?.id||null},get terrain(){return isPro()},get clubs(){return isPro()},
  // t: guest, free or pro. person: the signed-in user, or null. Called whenever the account service has news.
  set(t,person){
   const first=!known,was=tier,out=!!who&&!person;known=true;who=person;tier=t;put('tier',t);
