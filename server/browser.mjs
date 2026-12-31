@@ -1,4 +1,4 @@
-// Opens the app in Chrome with its real server on this computer, and a stand-in for Clerk: one account on two devices, the limits, going Pro and leaving.
+// Opens the app in Chrome with its real server on this computer, and a stand-in for Clerk: one account on two devices, the limits, going Pro, Pro ending and leaving.
 import { createRequire } from 'node:module';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,13 +48,27 @@ try {
   await b.press(`Delete the plan at ${one.name}`); await b.press('Delete'); await b.plans([key(two) + 1]); await server('only the second course', has([[two, 1]]));
   console.log('✓ One course at a time on two devices');
 
+  // The window about plans that are only here comes once. Deleting the old course's plans above made room, so a refusal is acted out.
+  const windowOpen = () => !!document.querySelector('#ask[open]'), refuse = () => dispatchEvent(new CustomEvent('account-refused', { detail: ['other-course/0/1'] }));
+  await b.page.evaluate(refuse); await b.press('Keep it this way'); await b.page.evaluate(refuse); await new Promise(r => setTimeout(r, 300));
+  if (await b.page.evaluate(windowOpen)) throw Error('The same refused plans opened the window twice');
+
   await b.open(two, 5); await b.until('the free plan', () => tiers.tier === 'free');
+  // Cancelling on the payment page: back to the hole, and no payment opens again.
+  await b.click('art'); await b.press('Upgrade to Pro'); await b.until('the payment window', () => /takes no money/.test(document.querySelector('#ask[open]')?.textContent));
+  await b.page.evaluate(() => localStorage.setItem('back', JSON.stringify(location.hash))); await b.page.goto(local.home + '/?pro=cancelled');
+  await b.until('the hole and a note after cancelling', h => location.hash === h && !location.search && /No payment was made/.test(document.getElementById('toast')?.textContent) && tiers.tier === 'free', holeOf(two, 5));
+  await new Promise(r => setTimeout(r, 2500)); if (await b.page.evaluate(windowOpen)) throw Error('Cancelling a payment opened another window');
   await b.click('art'); await b.press('Upgrade to Pro'); await Promise.all([b.page.waitForNavigation(READY), b.press('Pretend to pay')]);
-  await b.until('Pro', () => tiers.tier === 'pro' && !document.querySelector('[data-pro]') && /plays like/.test(document.getElementById('shots').textContent) && !location.search);
+  await b.until('Pro', () => tiers.tier === 'pro' && !document.querySelector('[data-pro]') && /plays like/.test(document.getElementById('shots').textContent) && !location.search && /You have Pro/.test(document.getElementById('toast')?.textContent));
   for (const f of [`/topo/${two.id}.json`, `/scene/${two.id}.png`]) if (!b.files.includes('200 ' + f)) throw Error(`Pro did not load ${f}: ${b.files}`);
   await b.open(two, 5); await b.until('Pro after opening the app again', () => tiers.tier === 'pro' && /plays like/.test(document.getElementById('shots').textContent));
   if (a.files.some(f => /\.(json|png)$/.test(f) && !/-sample\.|scene\/.*json/.test(f) && !f.includes('/api/'))) throw Error(`Pro files were asked for without Pro: ${a.files}`);
   console.log('✓ Going Pro');
+
+  await b.click('my-data'); await Promise.all([b.page.waitForNavigation(READY), b.press('End Pro (test site only)')]);
+  await b.until('word that Pro has ended', () => tiers.tier === 'free' && /Pro has ended.*saved plan still opens/.test(document.querySelector('#ask[open]')?.textContent)); await b.press('Not now');
+  console.log('✓ Pro ending');
 
   await b.click('my-data'); await b.press('Delete my account'); await Promise.all([b.page.waitForNavigation(READY), b.press('Delete my account')]); await b.plans([]); await server('nothing', h => !h.length);
   console.log('✓ Deleting the account');

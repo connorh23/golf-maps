@@ -14,3 +14,5 @@
 #trial{display:flex;align-items:center;gap:8px;height:48px;padding:0 10px;background:#f2b632;color:#06231a;font-size:16px;font-weight:600}#trial .seg{padding:2px;background:#0002}#trial .seg button{height:36px;padding:0 10px}#trial .seg [aria-pressed=true]{background:#00805a;color:#fff}#trial .link{padding:0 2px}
 .trying #app{height:calc(100% - 48px)}
 @media(max-width:760px){.trying #side{top:48px;height:calc(100% - 48px)}#trial>span{display:none}#trial{justify-content:space-between;gap:4px}}
+#tier-row{display:flex;align-items:center;justify-content:space-between;margin:4px 0 0;font-size:16px;color:var(--soft)}#tier-row[hidden],#tier-row [hidden]{display:none}#tier-row .link{height:44px;color:var(--ink)}
+#ask table{width:100%;margin-top:12px;border-collapse:collapse;font-size:14px;line-height:1.3}#ask :is(th,td){padding:7px 8px 7px 0;border-top:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}#ask thead :is(th,td){border-top:0;padding-top:0}#ask :is(thead th,td:last-child){font-weight:600}#ask tbody th{width:38%;color:var(--soft)}#ask .seg{margin-top:12px}#ask .seg button{height:44px}
