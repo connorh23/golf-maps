@@ -1,0 +1,14 @@
+/* My rounds. See rounds.js. */
+#rounds{border:0;border-radius:3px;padding:18px 20px 0;width:min(520px,calc(100vw - 16px));max-height:calc(100% - 16px);background:var(--bg);color:var(--ink);box-shadow:0 10px 40px #0008}#rounds::backdrop{background:#0009}
+#rounds h2{font-size:21px;overflow-wrap:anywhere;outline:0}#rounds p{margin:8px 0 0}#rounds [hidden]{display:none}#rounds small,#rounds .soft{font-size:14px;color:var(--soft)}
+.rounds-list{list-style:none;margin:10px 0 0;padding:0}.rounds-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:8px 4px;border:0;border-top:1px solid var(--line);background:none;text-align:left;line-height:1.25}.rounds-list button:hover{background:var(--hover)}.rounds-list :is(b,small){display:block}
+.rounds-list .total{flex:none;min-width:44px;text-align:right}.rounds-list .num{font-size:24px;line-height:1.05}
+.rounds-form{display:grid;gap:10px;margin-top:12px}.rounds-form label{display:grid;grid-template-columns:68px minmax(0,1fr);align-items:center;gap:8px;font-weight:600}
+#rounds :is(select,input){height:44px;width:100%;border:1px solid var(--soft);border-radius:2px;background:var(--bg);color:inherit;font:inherit;font-size:16px;font-weight:500;padding:0 8px;-webkit-appearance:none;appearance:none}#rounds select{-webkit-appearance:auto;appearance:auto}
+#rounds table{width:100%;margin-top:12px;border-collapse:collapse}#rounds :is(th,td){padding:3px;text-align:center;font-weight:400}#rounds thead :is(th,td){position:sticky;top:-18px;z-index:1;padding:6px 3px;background:var(--bg);font-size:14px;font-weight:600;color:var(--soft)}
+#rounds th:first-child{text-align:left;padding-left:0}#rounds tbody th{display:flex;align-items:center;gap:8px;min-height:50px}#rounds tbody th .num{min-width:22px;font-size:18px;font-weight:700}#rounds tbody th small{line-height:1.2;white-space:pre}#rounds tbody th select{width:84px;font-size:14px;padding:0 4px}
+#rounds td input{width:52px;padding:0;text-align:center;font-weight:600}#rounds td input[aria-invalid=true]{border:2px solid light-dark(#b3261e,#ff9d92)}
+.mark{width:34px;font-size:14px;color:var(--soft)}.mark[data-to=under]{color:var(--pick);font-weight:700}#rounds .sum :is(th,td){background:var(--hover);font-weight:700}#rounds .sum th{padding-left:6px;gap:6px}#rounds .sum small{font-weight:400}
+#rounds .warn{color:light-dark(#b3261e,#ff9d92);font-weight:600}#rounds .warn:empty{display:none}
+.rounds-foot{position:sticky;bottom:0;z-index:1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:12px;padding:10px 0 16px;background:var(--bg);border-top:1px solid var(--line)}#rounds .say{flex:1 1 100%;margin:0}#rounds .say:empty{display:none}
+@media(min-width:480px){.rounds-form.two{grid-template-columns:1fr 1fr}.rounds-form.two label{grid-template-columns:auto minmax(0,1fr)}}

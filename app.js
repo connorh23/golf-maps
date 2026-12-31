@@ -1191,6 +1191,9 @@ function route(){const m=place();go(m?.[1],m?.[2]?m[2]-1:0,m?.[3],true)}
 let started;
 window.golfApp={
  ready:new Promise(r=>started=r),
+ rounds:{ // what rounds.js needs
+  list:()=>courses.filter(c=>c.holes),load:async id=>{const c=courses.find(c=>c.id===id);if(!c)throw Error(`No course ${id}`);return loadCourse(c)},
+  at:()=>course&&{id:course.id,set:sub},tee:(c,k)=>teeOf(c,k)?.id},
  name:k=>courses.find(c=>c.id===k.split('/')[0])?.name||'another course',
  openBag:()=>openBag(),
  at:()=>({key:course&&hole?planKey():'',id:course?.id,locked:!!hole&&!terrainAt(),sample:course?.sample?`${course.id}/0/${course.sample[0]}`:''}),
@@ -1233,6 +1236,14 @@ addEventListener('account-data',e=>{
 });
 let noted='';
 addEventListener('account-note',e=>{const{text,kind}=e.detail;$('sync-note').textContent=text;if(kind==='full'&&text&&text!==noted)oops(text);noted=text});
+// My rounds comes in its own files, which load the first time it is opened.
+async function openRounds(){
+ drawer(false);
+ const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
+ try{if(!window.golfRounds)await Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),load(el('script',{src:'rounds.js'}))])}catch{oops('Your rounds did not open. Check your connection.',openRounds);return}
+ golfRounds.open();
+}
+$('my-rounds').hidden=!tiers.on.rounds;$('my-rounds').onclick=()=>{if(courses.length)openRounds()};
 $('q').oninput=()=>drawList();
 $('q').onkeydown=e=>{if(e.key!=='Enter'||e.isComposing)return;const l=found();if(l.length===1){$('q').blur();go(l[0].id)}};
 $('layers').onclick=()=>layersPanel(!document.body.classList.contains('layers'));

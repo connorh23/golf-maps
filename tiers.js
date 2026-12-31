@@ -3,7 +3,7 @@
 // These checks only steer the app. Anyone can get around them in their own browser, so what matters for money is checked again on the server.
 {
 const L=golfLimits,mode=new URLSearchParams(location.search).get('try');
-const trying=!L.on.pro&&['guest','free','pro'].includes(mode),on=trying?{limits:true,prompts:true,data:true,pro:true}:L.on;
+const trying=!L.on.pro&&['guest','free','pro'].includes(mode),on=trying?{limits:true,prompts:true,data:true,rounds:true,pro:true}:L.on;
 // A trial run keeps everything apart from the player's real data: it swaps localStorage for a copy that lives in this tab.
 if(trying){
  const P='try.',real=sessionStorage,keys=()=>Object.keys(real).filter(k=>k.startsWith(P));
@@ -132,6 +132,16 @@ function stopSave(stop,draft){
   {text:n===1?'Delete the old plan':`Delete the ${n} old plans`,danger:true,run:()=>ask({title:`Delete ${old} ${where}?`,text:`This saves ${hole} at ${here} in ${n===1?'its':'their'} place. Your clubs, favorites and settings stay. You can undo this for 30 seconds.`,
    buttons:[{text:'Delete and save',danger:true,run:()=>{const gone=golfApp.swap(stop.others,draft);if(gone)say(`Deleted ${old}. ${hole[0].toUpperCase()+hole.slice(1)} is saved.`,{ms:UNDO,button:'Undo',run:()=>golfApp.undo(gone,draft)})}},{text:'Cancel'}]})}]});
 }
+// Whether there is no room for one more round when `n` are kept already. Says so, and what would make room.
+function roundsFull(n){
+ const max=L.rounds[tier],what={kind:'rounds'};if(!on.limits||n<max)return false;tell('rounds','shown');
+ const title=`You\u2019ve used ${max===1?'your 1 round':`all ${max} rounds`}`;
+ if(tier==='guest')ask({title:'Keep more rounds with a free account',text:`You have ${many(n,'round')} in this browser. Without an account you can keep ${max}, and a free account holds ${L.rounds.free}.`,
+  buttons:[{text:'Create a free account',main:true,run:()=>{tell('rounds','pressed');wait('account',what);signIn()}},{text:'Not now'}]});
+ else if(on.pro)offer({title,lead:'Delete a round you no longer need, or upgrade for no limit.',what});
+ else ask({title,text:'Delete a round you no longer need to make room for this one.',buttons:[{text:'OK'}]});
+ return true;
+}
 // The account refused plans that are over a limit, for example ones made on another device or before signing in. They stay in this browser.
 // The window comes once for the same plans. After that the line under the account says it.
 function refused(keys){
@@ -148,7 +158,7 @@ addEventListener('account-refused',e=>golfApp.ready.then(()=>refused(e.detail)))
 let period='year';
 function offer({title,lead,what,more=[],no='Not now'}){
  const cell=(tag,t)=>el(tag,{textContent:t}),line=(a,b,c)=>el('tr',{},Object.assign(cell('th',a),{scope:'row'}),cell('td',b),cell('td',c));
- const table=el('table',{},el('thead',{},el('tr',{},el('td'),cell('th','Free'),cell('th','Pro'))),el('tbody',{},line('Contours, heights, \u201cplays like\u201d and rendered view','3 holes a course','Every hole'),line('Saved plans',`${L.plans.free} with an account, on one course`,'No limit, on every course'),line('Clubs','Usual distances','Your distances, and a club for each shot')));
+ const table=el('table',{},el('thead',{},el('tr',{},el('td'),cell('th','Free'),cell('th','Pro'))),el('tbody',{},line('Contours, heights, \u201cplays like\u201d and rendered view','3 holes a course','Every hole'),line('Saved plans',`${L.plans.free} with an account, on one course`,'No limit, on every course'),...(on.rounds?[line('Rounds',`${L.rounds.free} with an account`,'No limit')]:[]),line('Clubs','Usual distances','Your distances, and a club for each shot')));
  const pick=el('div',{className:'seg'},...Object.entries(L.prices).map(([k,t])=>{const b=el('button',{textContent:t,onclick:()=>{period=k;for(const x of pick.children)x.setAttribute('aria-pressed',x===b)}});b.setAttribute('aria-pressed',k===period);return b}));pick.setAttribute('role','group');pick.setAttribute('aria-label','How to pay');
  ask({title,text:[lead,table,pick,...(tier==='guest'?['First you make a free account, then you pay.']:[])],buttons:[{text:'Upgrade to Pro',main:true,run:()=>upgrade(what)},...more,{text:no}]});
 }
@@ -188,10 +198,13 @@ function holeOpened(){const{id,locked}=golfApp.at();if(on.pro&&locked)setTimeout
 function askToKeep(){
  const s=get('synced'),mine=accountSync.count();if(!on.data||leaving||!s?.user||get('kept')===s.user||!mine.total)return;
  const lost=accountSync.unsent();
- ask({title:'You\u2019re signed out',text:[`This browser still has ${mine.text} from your account. If other people use this device, remove everything.`,...(lost?[`${many(lost,'change')} ${lost===1?'has':'have'} not reached your account, and would be lost if you remove everything now. Sign in again to save ${lost===1?'it':'them'}.`]:[])],
+ ask({title:'You\u2019re signed out',text:[`This browser still has ${mine.text} from your account. If other people use this device, remove everything.`,...(lost?[`${many(lost,'change')} ${lost===1?'has':'have'} not reached your account, and would be lost if you remove everything now. Sign in again to save ${lost===1?'it':'them'}.`]:[]),...(on.rounds?['Any rounds here are only in this browser, so removing everything deletes them.']:[])],
   buttons:[{text:'Remove from this browser',main:!lost,run:wipe},{text:'Keep them here',run:()=>put('kept',s.user)},{text:'Sign in again',main:!!lost,run:signIn}]});
 }
-function wipe(){leaving=true;accountSync.clear();for(const k of['pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload()}
+async function wipe(){
+ leaving=true;accountSync.clear();if(!trying)await new Promise(r=>{const d=indexedDB.deleteDatabase('dogleg-rounds');d.onsuccess=d.onerror=d.onblocked=r;setTimeout(r,2000)});
+ for(const k of['rounds','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
+}
 
 const TIER_NAMES={guest:'Guest',free:'Free',pro:'Pro'};
 function drawTier(){
@@ -205,7 +218,7 @@ function accountPage(){
   ...row('Saved plans',(limited?`${plans.length} of ${max}`:String(plans.length))+at),...row('Clubs',mine.clubs?'Your 13 distances'+(api.clubs?'':', kept for if you go Pro'):'None saved'),...row('Favorites',String(mine.favorites)),...row('Kept in',who?'This browser and your account':'This browser only'));
  const b=(text,run,danger)=>el('button',{className:'btn'+(danger?' danger':''),textContent:text,onclick:()=>{box.close();run()}});
  ask({title:'Account',wide:true,text:[facts,el('div',{className:'ask-list'},...(on.pro&&tier!=='pro'?[b('See Pro',()=>seePro())]:[]),...(who&&cloud?.info?.billing?[b('Manage billing',billing)]:[]),...(L.staging&&tier==='pro'?[b('End Pro (test site only)',()=>cloud.endTrial().then(()=>location.reload(),()=>say('Pro could not be ended. Try again.',{bad:true})))]:[]),b('Download everything',download),...(plans.length?[b(`Delete ${plans.length===1?'my plan':`all ${plans.length} plans`}`,()=>ask({title:`Delete ${many(plans.length,'plan')}?`,text:`${who?'They go from this browser and your account.':'They go from this browser.'} You can undo this for 30 seconds.`,buttons:[{text:'Delete',danger:true,run:()=>{const gone=golfApp.swap(plans);if(gone)say(`Deleted ${many(plans.length,'plan')}.`,{ms:UNDO,button:'Undo',run:()=>golfApp.undo(gone)})}},{text:'Cancel'}]}),true)]:[]),
-  who?b('Delete my account',removeAccount,true):b('Delete everything here',()=>ask({title:'Delete everything in this browser?',text:'Your plans, clubs, favorites and settings will be gone. This can\u2019t be undone.',buttons:[{text:'Delete everything',danger:true,run:wipe},{text:'Cancel'}]}),true))],buttons:[{text:'Done',main:true}]});
+  who?b('Delete my account',removeAccount,true):b('Delete everything here',()=>ask({title:'Delete everything in this browser?',text:`Your plans, ${on.rounds?'rounds, ':''}clubs, favorites and settings will be gone. This can\u2019t be undone.`,buttons:[{text:'Delete everything',danger:true,run:wipe},{text:'Cancel'}]}),true))],buttons:[{text:'Done',main:true}]});
 }
 async function download(){
  if(who)await accountSync.now();
@@ -248,7 +261,7 @@ let arrived;
 const api=window.tiers={trying,ready:new Promise(r=>arrived=r),unreachable:()=>arrived(),
  // Map files that only Pro gets are asked for with proof of who is asking, where there is a server to check it.
  file:path=>cloud&&on.pro&&isPro()&&/^(topo\/.*\.json|scene\/.*\.png)$/.test(path)?cloud.file(path):fetch(path),
- on,check,stopSave,saved,favorited,holeOpened,say,late,seePro,calm:()=>{if(note?.bad)hush()},account:null,
+ on,check,stopSave,roundsFull,saved,favorited,holeOpened,say,late,seePro,calm:()=>{if(note?.bad)hush()},account:null,
  get tier(){return tier},get terrain(){return isPro()},get clubs(){return isPro()},
  // t: guest, free or pro. person: the signed-in user, or null. Called whenever the account service has news.
  set(t,person){
