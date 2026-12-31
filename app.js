@@ -1056,7 +1056,7 @@ async function go(id,k=0,n,replace){
  for(const[p,file,box]of[['wide',c.id+'-wide',c.wide],['photo',c.id,c.img]]){
   map.addSource(p,{type:'image',url:new URL(`img/${file}.jpg`,location.href).href,coordinates:corners(box)});
   map.addLayer({id:p,type:'raster',source:p,paint:{'raster-fade-duration':200}},'under-elev')}
- if(terrainAt(null,c))fetch(`topo/${sceneOf(c)}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(t=>{if(me===loads){coarse=decodeTopo(t);if(!dense)map.getSource('topo').setData(coarse)}}).catch(()=>{if(me===loads)oops('The contour lines for this course did not load.',reopen)});
+ if(terrainAt(null,c))tiers.file(`topo/${sceneOf(c)}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(t=>{if(me===loads){coarse=decodeTopo(t);if(!dense)map.getSource('topo').setData(coarse)}}).catch(()=>{if(me===loads)oops('The contour lines for this course did not load.',reopen)});
  try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});
   fairways=g.features.filter(f=>f.properties.k==='fairway').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
   if(hole&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}

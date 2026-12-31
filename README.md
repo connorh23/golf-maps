@@ -13,6 +13,8 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
 - `limits.js`: what guests, free accounts and Pro get, and the switches that turn it on
 - `tiers.js`, `tiers.css`: the locks, limit windows, sign-up notes and Your data page
+- `cloud.js`: the app's side of the server, used only on Cloudflare
+- `server/`: the server, and how it gets to Cloudflare
 - `sync.js`: keeps clubs, plans, settings and favorites in the player's account
 - `vendor/maplibre-gl-4.7.1/`: the map library, unchanged from npm, so the map does not depend on another site to start
 
@@ -60,6 +62,31 @@ This is ready for a paid tier, but nothing is locked: everything here is public.
 | `topo/<id>.json`, `scene/<id>.png` | Contours and heights, from USGS elevation data only | Pro |
 
 The site checks fail if anything else gets into the Pro files. The contours are cut off along an outline based on the course's OpenStreetMap shape. Ask the lawyer about that before charging.
+
+## Cloudflare
+
+GitHub Pages serves the public site and has no server. The same app also runs on Cloudflare, with the server in `server/`:
+
+| Copy | Address starts with | Gets a new version | Switches |
+| --- | --- | --- | --- |
+| Staging | `dogleg-staging` | By itself, after every merge | All on, with a pretend payment |
+| Production | `dogleg` | By hand, until a domain points at it | Those in `limits.js` |
+
+- `index.js` checks who is signed in, hands out the map files, keeps saved items in a database and enforces the limits. Payments wait for the Stripe keys.
+- `deploy.mjs` makes the database and storage the first time, uploads the map files that changed, publishes, and checks what a visitor gets. If that fails it goes back to the version before.
+- `migrations/` holds the database tables. Only ever add to them, because an older version of the app may run against them.
+
+The one secret deploying needs is `CLOUDFLARE_API_TOKEN`, under Settings > Secrets and variables > Actions. Make it from Cloudflare's **Edit Cloudflare Workers** template plus **D1: Edit**. Without it, nothing is deployed.
+
+To publish production or go back a version, use **Actions > Cloudflare > Run workflow**.
+
+A player's first visit to a copy with a server brings over what Clerk held for them. Staging and production keep separate databases.
+
+```
+npm ci --prefix server
+node server/test.mjs      # the server alone
+node server/browser.mjs   # the app and the server in Chrome
+```
 
 ## Making a change
 
