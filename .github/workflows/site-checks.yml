@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: site-checks-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # on main each run finishes, because the test copy only updates after one passes
 
 jobs:
   site-checks:
