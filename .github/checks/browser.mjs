@@ -31,6 +31,7 @@ const FAKE_CLERK=`window.Clerk={load:async o=>{Clerk.options=o},addListener:f=>{
 const proxy=process.env.HTTPS_PROXY;
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH??'/usr/bin/google-chrome',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(proxy?[`--proxy-server=${proxy}`]:[])]});
 const problems=[];
+const READY={waitUntil:'domcontentloaded'}; // every step then waits for what it needs, not for fonts from another site
 async function visit(size,label){
   const page=await browser.newPage();
   await page.setViewport(size);
@@ -44,13 +45,13 @@ async function visit(size,label){
   };
   const loaded=()=>document.getElementById('load').hidden;
   await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('hinted','1')}catch{}}); // the first-time hint takes room on the map
-  await page.goto(base,{waitUntil:'load'});
+  await page.goto(base,READY);
   await until('the course list',names=>names.every(n=>document.body.textContent.includes(n)),courses.map(c=>c.name));
   if(files.length)throw Error(`${label}: the list alone loaded ${files}`);
   if(await page.$eval('#account',e=>!!e.offsetParent))throw Error(`${label}: the account row shows without a Clerk key`);
   await page.evaluate(name=>[...document.querySelectorAll('button')].find(b=>b.querySelector('b')?.textContent===name).click(),course.name);
   await until('the course to open',id=>location.hash.startsWith('#'+id),course.id);
-  await page.goto(`${base}#${course.id}-hole-${hole.n}`);
+  await page.goto(`${base}#${course.id}-hole-${hole.n}`,READY);
   await until(`hole ${hole.n} with its shot markers`,n=>document.body.innerText.includes('Hole '+n)&&document.querySelectorAll('.maplibregl-marker').length>=2,hole.n);
   await until('the hole to finish loading',loaded);
   const spots={3:2,4:3,5:4}[hole.par];
@@ -77,7 +78,7 @@ async function visit(size,label){
   const dropped=await cardAt();if(Math.abs(dropped[1]-cardY-down)>3)throw Error(`${label}: a shot card dragged by ${down} moved by ${dropped[1]-cardY}`);
   await page.$eval('#save',b=>b.click());
   await page.$eval('#fav',b=>b.click());
-  await page.reload({waitUntil:'load'});
+  await page.reload(READY);
   await until('the favorite hole in the list',name=>[...document.querySelectorAll('#list b')].some(b=>b.textContent===name),`${course.name}, hole ${hole.n}`);
   await until('the yards of the favorite hole',()=>/ yds$/.test(document.querySelector('#list .group+li span').textContent));
   if(new Set(files).size>1)throw Error(`${label}: one course needs one file, not ${[...new Set(files)]}`);
@@ -93,7 +94,7 @@ async function visit(size,label){
   await page.$eval('#photo',b=>b.click());
   await until('the satellite view alone',()=>document.getElementById('art').getAttribute('aria-pressed')==='false'&&document.getElementById('load').hidden);
   // A drive from these tees has tall trees right in front of it.
-  await page.goto(`${base}#jackson-park-golf-course-hole-5`);
+  await page.goto(`${base}#jackson-park-golf-course-hole-5`,READY);
   await until('the red outline and warning about trees in the way of a shot',()=>golfApp.at().key==='jackson-park-golf-course/0/5'&&document.querySelector('.yds.bad .brief')&&/in the way/.test(document.getElementById('shots').textContent));
   await page.$eval('.yds.bad',b=>b.click());
   await until('the scorecard a pressed shot card opens into',()=>/ ft trees? in the way$/.test(document.querySelector('.yds.open .strip.hit')?.textContent)&&document.querySelectorAll('.yds.open').length===1);
@@ -112,7 +113,7 @@ async function visit(size,label){
   if(await page.$('.tree-tip'))throw Error(`${label}: the note about a tree does not close`);
   await page.$eval('#cards',b=>b.click());
   await until('every shot card open',()=>document.querySelectorAll('.yds.open').length===document.querySelectorAll('.yds').length);
-  await page.reload();
+  await page.reload(READY);
   await until('the shot cards still open after a reload',()=>document.querySelector('.yds.open')&&!document.querySelector('.yds .brief'));
   await page.$eval('#cards',b=>b.click());
   await until('every shot card small again',()=>document.querySelector('.yds')&&!document.querySelector('.yds.open'));
@@ -129,7 +130,7 @@ async function account(){
     else r.continue(/\/(account|limits)\.js$/.test(pathname)?{headers:{...r.headers(),'x-fake-clerk':'1'}}:{});
   });
   const shown=id=>page.waitForFunction(id=>document.getElementById(id)?.offsetParent,{timeout:20000},id).catch(()=>{throw Error(`Account: #${id} did not show`)});
-  await page.goto(base,{waitUntil:'load'});
+  await page.goto(base,READY);
   await shown('sign-in');
   if(await page.evaluate(()=>Clerk.options.afterSignOutUrl)!=='/golf-maps/')throw Error('Account: signing out leaves the site');
   await page.$eval('#sign-in',b=>b.click());
@@ -140,7 +141,7 @@ async function account(){
   await page.evaluate(()=>Clerk.tell({user:null}));
   await shown('sign-in');
   await page.waitForFunction(()=>/signed out/.test(document.querySelector('#ask[open]')?.textContent),{timeout:20000}).catch(()=>{throw Error('Account: signing out did not ask what to keep')});
-  await Promise.all([page.waitForNavigation(),page.evaluate(()=>[...document.querySelectorAll('#ask button')].find(b=>b.textContent.startsWith('Remove')).click())]);
+  await Promise.all([page.waitForNavigation(READY),page.evaluate(()=>[...document.querySelectorAll('#ask button')].find(b=>b.textContent.startsWith('Remove')).click())]);
   await shown('sign-in');
   if(await page.evaluate(()=>['favorites','plans','bag','synced'].some(k=>localStorage.getItem(k))))throw Error('Account: things were left behind after signing out');
   await page.$eval('#sign-in',b=>b.click());
@@ -163,7 +164,7 @@ async function tiers(){
   const save=()=>page.$eval('#save',b=>b.click()),asks=(what,text)=>until(what,t=>document.querySelector('#ask[open]')?.textContent.includes(t),text);
   const shots=()=>page.$eval('#shots',e=>e.textContent);
   const arcs=async who=>{await page.focus('.spot:not(.tee)');await page.keyboard.press('ArrowRight');await until(`club arcs for ${who}`,()=>{const t=[...document.querySelectorAll('.arc-tag')].map(e=>e.textContent);return t.length>1&&t.every(t=>/^[A-Z\d].* \d+$/.test(t))})};
-  await page.goto(`${base}?try=guest${holeOf(two[0],1)}`);
+  await page.goto(`${base}?try=guest${holeOf(two[0],1)}`,READY);
   await until('heights on a sample hole',()=>/plays like/.test(document.getElementById('shots').textContent));
   if(/iron|wood|wedge|hybrid|Driver,/.test(await shots()))throw Error(`Limits: a guest is shown a club: ${await shots()}`);
   await arcs('a guest');
@@ -187,9 +188,9 @@ async function tiers(){
   await arcs('Pro');
   if(!files.some(f=>f.endsWith(`/scene/${two[1].id}.png`)))throw Error('Limits: Pro did not load the full terrain');
   await page.$eval('#my-data',b=>b.click());await asks('the Account page',"Trial player");
-  await press('Delete my account');await Promise.all([page.waitForNavigation(),press('Delete my account')]);await count(0);
+  await press('Delete my account');await Promise.all([page.waitForNavigation(READY),press('Delete my account')]);await count(0);
   if(await page.evaluate(()=>sessionStorage.getItem('try.account')))throw Error('Limits: the account was not emptied');
-  await page.goto(base);if(await page.evaluate(()=>tiers.trying||localStorage.getItem('plans')))throw Error('Limits: a trial run left something behind');
+  await page.goto(base,READY);if(await page.evaluate(()=>tiers.trying||localStorage.getItem('plans')))throw Error('Limits: a trial run left something behind');
   await page.close();
   console.log('✓ Limits');
 }
@@ -201,7 +202,7 @@ async function safety(){
  const shots=()=>page.$eval('#shots',e=>e.textContent),press=s=>page.$eval(s,b=>b.click()),undo=()=>page.evaluate(()=>[...document.querySelectorAll('#toast button')].find(b=>b.textContent==='Undo').click());
  const same=(what,text)=>until(what,t=>document.getElementById('shots').textContent===t,text),at=(what,hash)=>until(what,h=>location.hash===h&&document.getElementById('load').hidden,hash);
  const id='druids-glen',on=n=>until(`hole ${n}`,k=>golfApp.at().key===k&&/plays like/.test(document.getElementById('shots').textContent),`${id}/0/${n}`);
- await page.goto(base,{waitUntil:'load'});await until('the course list',()=>document.querySelectorAll('#list li').length>9);
+ await page.goto(base,READY);await until('the course list',()=>document.querySelectorAll('#list li').length>9);
  const find=q=>page.evaluate(q=>{const e=document.getElementById('q');e.value=q;e.dispatchEvent(new Event('input'));return[...document.querySelectorAll('#list b')].map(b=>b.textContent)},q);
  for(const[q,name]of[['druids',"Druid's Glen"],['Tam o\u2019Shanter',"Tam o'Shanter Golf & Country Club"],['snoqualmie ridge club','The Club at Snoqualmie Ridge']])if(!(await find(q)).includes(name))throw Error(`Safety: searching for "${q}" does not find ${name}`);
  if((await find('zzz')).length)throw Error('Safety: a search for nonsense finds a course');
@@ -216,7 +217,7 @@ async function safety(){
  // One key press at a time, because how far each one moves the shot depends on the zoom, which may still be changing
  await until('the warning that a drive is out of reach',()=>{if(/yds past your Driver/.test(document.getElementById('shots').textContent)&&document.querySelector('.yds.near .over'))return true;document.querySelector('.spot.drive').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))});
  await page.$eval('#plan-note',e=>{e.value='Miss left';e.dispatchEvent(new Event('input'))});const far=await shots();
- await page.reload({waitUntil:'load'});await on(2);await same('unsaved shots after a reload',far);
+ await page.reload(READY);await on(2);await same('unsaved shots after a reload',far);
  if(await page.$eval('#plan-note',e=>e.value)!=='Miss left')throw Error('Safety: an unsaved note was lost in a reload');
  await press('#reset');await same('the reset shots',fresh);await undo();await same('Undo to bring reset shots back',far);
  await press('#clubs-2');await page.$eval('#yds-0',e=>{e.value=300;e.dispatchEvent(new Event('input'))});const long=await shots();
@@ -238,8 +239,8 @@ async function ease(){
  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000},...a)}catch{throw Error(`Ease: timed out waiting for ${what}`)}};
  const must=async(what,fn,...a)=>{if(!await page.evaluate(fn,...a))throw Error(`Ease: ${what}`)},press=s=>page.$eval(s,b=>b.click());
  const again=()=>page.evaluate(()=>[...document.querySelectorAll('#toast button,#load button')].find(b=>b.textContent==='Try again').click());
- broken=/maplibre-gl\.js/;await page.goto(base,{waitUntil:'load'});await until('the note that the map could not start',()=>/could not start/.test(document.getElementById('load').textContent)&&document.querySelector('#load button'));
- broken=null;await Promise.all([page.waitForNavigation({waitUntil:'load'}),again()]);await until('the course list',()=>document.querySelectorAll('#list li').length>9);
+ broken=/maplibre-gl\.js/;await page.goto(base,READY);await until('the note that the map could not start',()=>/could not start/.test(document.getElementById('load').textContent)&&document.querySelector('#load button'));
+ broken=null;await Promise.all([page.waitForNavigation(READY),again()]);await until('the course list',()=>document.querySelectorAll('#list li').length>9);
  await press('#menu');await must('opening the course list does not move the keyboard to it',()=>!!document.activeElement.closest('aside'));
  broken=/courses\/druids-glen/;await page.evaluate(()=>[...document.querySelectorAll('#list button')].find(b=>/Druid/.test(b.textContent)).click());
  await until('the note that a course did not load',()=>/did not load/.test(document.querySelector('#toast.bad')?.textContent));
@@ -252,7 +253,7 @@ async function ease(){
  await must('the hole bar cuts off its text',()=>[...document.querySelectorAll('#pick *')].every(e=>e.scrollWidth<=e.clientWidth+1||getComputedStyle(e).display==='inline'));
  await must('a marker has no name of its own',()=>![...document.querySelectorAll('.maplibregl-marker')].some(e=>e.getAttribute('aria-label')==='Map marker')&&!!document.querySelector('.maplibregl-marker[aria-label="Hole 1"]'));
  await must('the first-time hint is missing',()=>!document.getElementById('hint').hidden&&/250/.test(document.getElementById('hint-bag').textContent));
- await press('#hint-done');await page.reload({waitUntil:'load'});await until('hole 2 after a reload',()=>golfApp.at().key==='druids-glen/0/2'&&document.querySelectorAll('.yds').length);await must('the hint came back after it was closed',()=>document.getElementById('hint').hidden);
+ await press('#hint-done');await page.reload(READY);await until('hole 2 after a reload',()=>golfApp.at().key==='druids-glen/0/2'&&document.querySelectorAll('.yds').length);await must('the hint came back after it was closed',()=>document.getElementById('hint').hidden);
  await page.evaluate(()=>document.querySelectorAll('.yds:not(.open)').forEach(e=>e.click()));
  await until('open shot cards to be clear of the buttons and edges',()=>{const o=[...document.querySelectorAll('#menu,#layers,#bar')].map(e=>e.getBoundingClientRect());return[...document.querySelectorAll('.yds.open')].map(e=>e.getBoundingClientRect()).every(r=>r.left>=0&&r.right<=innerWidth&&!o.some(q=>q.left<r.right-3&&q.right>r.left+3&&q.top<r.bottom-3&&q.bottom>r.top+3))});
  await until('the map to stand still',()=>{const r=document.querySelector('.spot.green').getBoundingClientRect(),at=r.x+','+r.y,n=window.still?.at===at?window.still.n+1:0;window.still={at,n};return n>20});
