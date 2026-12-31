@@ -15,9 +15,9 @@ const status=t=>{$('load').hidden=!t;$('load').textContent=t||''};
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
 const corners=([w,s,e,n])=>[[w,n],[e,n],[e,s],[w,s]];
 
-const map=new maplibregl.Map({container:'map',attributionControl:false,maxZoom:19.5,minZoom:7,center:[-121.95,47.45],zoom:8.6,
+const map=new maplibregl.Map({container:'map',attributionControl:false,maxZoom:19.5,minZoom:7,center:[-122.2,47.6],zoom:8,
  style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#24392c'}}]}});
-map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution:'Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP lidar. Course data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, Overture Maps Foundation. Tee data: <a href="https://opengolfapi.org/attribution">OpenGolfAPI</a>'}));
+map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution:'Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP and Puget Sound Lidar Consortium. Course data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, Overture Maps Foundation. Tee data: <a href="https://opengolfapi.org/attribution">OpenGolfAPI</a>'}));
 map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'bottom-right');
 map.addControl(new maplibregl.ScaleControl({unit:'imperial'}),'bottom-left');
 // The tilted view is in tilt.js.
@@ -1381,7 +1381,7 @@ map.on('load',async()=>{
   const r=await fetch('states/wa.json');if(!r.ok)throw 0;const d=await r.json();
   courses=d;const bs=d.map(c=>c.bbox);county=[0,1,2,3].map(i=>Math[i<2?'min':'max'](...bs.map(b=>b[i])));
  }catch{status('');oops('The course list did not load. Check your connection.',()=>location.reload());return}
- map.addSource('county',{type:'image',url:new URL('img/county.jpg',location.href).href,coordinates:corners([-122.8,47.0,-121.5,47.92])});
+ map.addSource('county',{type:'image',url:new URL('img/region.jpg',location.href).href,coordinates:corners([-123.05,46.72,-121.35,48.35])});
  map.addLayer({id:'county',type:'raster',source:'county'});
  map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('ends',{type:'geojson',data:empty});map.addSource('slopes',{type:'geojson',data:empty,tolerance:0});map.addSource('leash',{type:'geojson',data:empty,tolerance:0});map.addSource('trees',{type:'geojson',data:empty,tolerance:0});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
  map.addSource('topo',{type:'geojson',data:empty,tolerance:.2});
