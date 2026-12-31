@@ -10,6 +10,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `img/`, `scene/`: aerial photos (NAIP, October 2023, 60 cm) and data for the rendered view
 - `topo/<id>-sample.json`, `scene/<id>-sample.png`: the terrain around the course's three `sample` holes, for people without Pro. `tools/build.mjs` makes these too. The app uses them once the `pro` switch is on.
 - `brand/`: the Dogleg logo, icons and link preview picture. The colors are at the top of the styles in `index.html`: emerald `#00573f`, orange `#de7348` and ink `#06231a`, with blue `#3c5697` in the logo. The font is Archivo.
+- `render.js`: draws a hole; `tilt.js`: the tilted 3D view, which lays that drawing over the raised ground and stands the trees up
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
 - `limits.js`: what guests, free accounts and Pro get, and the switches that turn it on
 - `tiers.js`, `tiers.css`: the locks, limit windows, sign-up notes, the Pro window and the Account page
@@ -98,6 +99,7 @@ Put each change on its own branch and open a pull request into `main` with auto-
 node .github/checks/files.mjs
 npm ci --prefix .github/checks
 node .github/checks/browser.mjs   # set CHROME_PATH if Chrome isn't at /usr/bin/google-chrome
+node .github/checks/browser.mjs tilted   # just one part: desktop, phone, account, tiers, safety, ease or tilted
 ```
 
 ## Data credits

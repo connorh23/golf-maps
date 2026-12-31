@@ -173,6 +173,7 @@ async function tiers(){
   await arcs('a guest');
   for(const n of[1,2,3]){await at(two[0],n);await save();await count(n)}
   await at(two[0],4);
+  if(await page.$eval('#tilt',b=>b.hidden||b.dataset.pro!=='terrain'))throw Error('Limits: the tilted view is not locked on a locked hole');
   if(/plays like|hill/.test(await shots())||await page.$eval('#art',b=>b.getAttribute('aria-pressed')==='true'||b.dataset.pro!=='terrain'))throw Error('Limits: a guest gets terrain on a locked hole');
   await arcs('a guest on a locked hole');
   await until('the note at the first locked hole',()=>/Terrain is free on holes 1, 2 and 3/.test(document.getElementById('toast')?.textContent));await press('See what Pro adds');await asks('the Pro window','First you make a free account');
@@ -234,6 +235,29 @@ async function safety(){
  await page.evaluate(()=>localStorage.clear());await page.close();
  console.log('✓ Safety');
 }
+// The tilted view, on the steepest hole there is: the 3D button raises the ground, the next hole stays tilted, a green is seen from above, and going back leaves the flat map as it was.
+async function tilted(){
+ const page=await browser.newPage();await page.setViewport({width:480,height:420});
+ page.on('pageerror',e=>problems.push(`Tilted: ${e.message}`));
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Tilted: timed out waiting for ${what}. ${await page.evaluate(()=>JSON.stringify(golfApp.tilt())).catch(()=>'')}`)}};
+ const press=s=>page.$eval(s,b=>b.click()),up=n=>until(`hole ${n} with raised ground and trees`,n=>{const t=golfApp.tilt();return golfApp.at().key==='the-club-at-snoqualmie-ridge/0/'+n&&t.pitch>59&&t.ground&&t.trees>50&&Math.abs(t.height-3)<.01&&!t.moving&&document.getElementById('load').hidden},n);
+ const topo=()=>page.$eval('#topo',b=>b.getAttribute('aria-pressed'));
+ await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('hinted','1')}catch{}});
+ await page.goto(`${base}#the-club-at-snoqualmie-ridge-hole-14`,READY);await until('the hole',()=>golfApp.at().key==='the-club-at-snoqualmie-ridge/0/14'&&document.getElementById('load').hidden&&document.querySelector('.spot.green'));
+ if((await page.evaluate(()=>golfApp.tilt())).ground||await topo()!=='true')throw Error('Tilted: the flat view is not as before');
+ await press('#tilt');await up(14);
+ if(await topo()!=='false')throw Error('Tilted: contours are not off at first');
+ const off=await page.evaluate(()=>{const b=document.getElementById('map').getBoundingClientRect();return[...document.querySelectorAll('.spot')].filter(e=>{const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return x<b.left||x>b.right||y<b.top||y>b.bottom}).length});
+ if(off)throw Error(`Tilted: ${off} points of the hole are off the map`);
+ await press('#next');await up(15);
+ await press('#heights [data-t="5"]');await until('ground at 5 times its height',()=>Math.abs(golfApp.tilt().height-5)<.01&&localStorage.getItem('height3d')==='5');
+ await press('.spot.green');await until('the green from above',()=>document.body.classList.contains('on-green')&&!golfApp.tilt().moving&&golfApp.tilt().pitch===0);
+ await press('#green-back');await until('the tilted hole after its green',()=>!golfApp.tilt().moving&&golfApp.tilt().pitch>59&&golfApp.tilt().ground);
+ await press('#tilt');await until('the flat map again',()=>{const t=golfApp.tilt();return t.pitch===0&&!t.ground&&!t.moving});
+ if(await topo()!=='true')throw Error('Tilted: contours did not come back');
+ await page.evaluate(()=>localStorage.clear());await page.close();
+ console.log('✓ Tilted');
+}
 // Finding your way around: the hole row, the first-time hint, names for screen readers, keyboard focus, and what happens when files do not load.
 async function ease(){
  const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
@@ -268,12 +292,8 @@ async function ease(){
  console.log('✓ Ease');
 }
 try{
-  await visit({width:1300,height:800},'Desktop');
-  await visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone');
-  await account();
-  await tiers();
-  await safety();
-  await ease();
+  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted},only=process.argv.slice(2); // name some to run just those
+  for(const[name,run]of Object.entries(parts))if(!only.length||only.includes(name))await run();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();
 if(problems.length){console.error(problems.map(p=>`✗ ${p}`).join('\n'));process.exit(1)}

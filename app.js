@@ -18,9 +18,12 @@ const corners=([w,s,e,n])=>[[w,n],[e,n],[e,s],[w,s]];
 const map=new maplibregl.Map({container:'map',attributionControl:false,maxZoom:19.5,minZoom:7,center:[-121.95,47.45],zoom:8.6,
  style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#24392c'}}]}});
 map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution:'Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP lidar. Course data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, Overture Maps Foundation. Tee data: <a href="https://opengolfapi.org/attribution">OpenGolfAPI</a>'}));
-map.addControl(new maplibregl.NavigationControl({visualizePitch:false}),'bottom-right');
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'bottom-right');
 map.addControl(new maplibregl.ScaleControl({unit:'imperial'}),'bottom-left');
-map.touchPitch.disable();
+// The tilted view is in tilt.js.
+const tilt=makeTilt(map,{hole:()=>hole,course:()=>course,view:()=>holeView,features:()=>features,relief:()=>relief,scene:()=>renderHole.load(sceneOf(course)),id:()=>sceneOf(course),on:()=>!!hole&&terrainAt(),art:()=>artOn(),green:()=>greenView,
+ drawn:()=>artLayer&&artPic,elev:()=>tint&&map.getLayer('elev')?{canvas:tint.g.canvas,corners:tint.corners,key:[elevKey,tint.lo,tint.hi].join(),opacity:elev.opacity/100}:null,above:'edge-topo-0.25',
+ mpp:v=>mppOf(v),status:t=>{if(t||$('load').textContent==='Standing up the trees')status(t)},say:t=>tiers.say(t,{ms:9000}),changed:()=>{if(map.getSource('topo')){drawTopo();drawDense();drawDetail()}}});
 map.getContainer().append($('elev-key'),$('load'));
 
 // Camera that shows every point with the map turned to `bearing`.
@@ -39,8 +42,9 @@ function frame(points,bearing,most=19){
 }
 function fit(points,bearing=0){
  map.resize();map.stop();
+ if(hole&&tilt.fly())return;
  const{center,zoom,bearing:b}=frame(points,bearing);
- map[still?'jumpTo':'flyTo']({center,zoom,bearing:b,pitch:0,duration:1400,essential:true});
+ map[still?'jumpTo':'flyTo']({center,zoom,bearing:b,pitch:hole?tilt.pitch():0,duration:1400,essential:true});
 }
 // A hole runs left to right on a wide map and bottom to top on a tall one, with the tee and green level.
 // A dogleg is tilted up to 20 degrees when that makes it lie flatter, so it can be shown larger.
@@ -507,6 +511,9 @@ function placeBends(){
   if(e.hidden)return;const side=s?-Math.sign(s.a):1,ux=(q.x-p.x)/L,uy=(q.y-p.y)/L,push=Math.abs(uy)*e.offsetWidth/2+Math.abs(ux)*e.offsetHeight/2+16;
   bendTags[i].setLngLat(bends[i].getLngLat()).setOffset([-uy*side*push,ux*side*push])});
 }
+// Places for dragging a shot into shape: pixels on screen, or in the tilted view, where the screen is no plan of the ground, pixels on a flat map of the same scale.
+const plane=p=>{if(!tilt.active())return map.project(p);const m=maplibregl.MercatorCoordinate.fromLngLat(p),k=512*2**map.getZoom(),b=map.getBearing()*RAD;return{x:(m.x*Math.cos(b)+m.y*Math.sin(b))*k,y:(m.y*Math.cos(b)-m.x*Math.sin(b))*k}};
+const planeAt=(x,y)=>tilt.active()?plane(map.unproject([x,y])):{x,y};
 // The shot whose line (its aim line, once shaped) is under a spot on screen, if any, and how far off the line the spot is.
 function legUnder(x,y,reach){
  if(!plan)return null;const pts=starts();let best=null;
@@ -515,7 +522,8 @@ function legUnder(x,y,reach){
  return best;
 }
 function bendTo(x,y,mx=x,my=y){ // the aim point, and the pointer that holds it
- const{t,from,to,grip}=bending,p=map.project(from),q=map.project(to),X=q.x-p.x,Y=q.y-p.y,L=Math.hypot(X,Y)||1,ax=((x-p.x)*X+(y-p.y)*Y)/L,off=((y-p.y)*X-(x-p.x)*Y)/L; // off: pixels right of the line, on screen
+ ({x,y}=planeAt(x,y));({x:mx,y:my}=planeAt(mx,my));
+ const{t,from,to,grip}=bending,p=plane(from),q=plane(to),X=q.x-p.x,Y=q.y-p.y,L=Math.hypot(X,Y)||1,ax=((x-p.x)*X+(y-p.y)*Y)/L,off=((y-p.y)*X-(x-p.x)*Y)/L; // off: pixels right of the line, on screen
  const now=t.shape?.a||0,R=Math.hypot(ax,off),turn=-Math.atan2(off,ax)-now;bending.s0??=R*Math.cos(turn);
  // Sliding the handle along the aim line leaves the line where it is, until the drag clearly goes sideways.
  if(grip&&!bending.free&&Math.abs(R*Math.sin(turn))>Math.max(bending.touch?12:8,.2*Math.abs(R*Math.cos(turn)-bending.s0)))bending.free=true;
@@ -585,7 +593,7 @@ function resetPlan(){
 }
 addEventListener('storage',e=>{if(e.key!=='plans'||!courses.length)return;readSaved();showPlanned();if(hole&&!plan?.moved)drawPlan()});
 // Dispersion rings around a point a shot is aimed at: 10, 20 and 30 yards, or 10, 20, 30 and 60 feet when the shot is going into a green. A point shows its rings while it is
-// being moved. With the switch in Layers on, every aim point keeps its rings.
+// being moved. With the switch in Layers on, every aim point keeps its rings. They fade outward: `far` is 0 for the ring nearest the point and 1 for the last.
 const YARD_RINGS=[10,20,30].map(n=>({n,yds:n,unit:'yds'})),FOOT_RINGS=[10,20,30,60].map(n=>({n,yds:n/3,unit:'ft'}));
 const intoGreen=p=>yards(p,hole.green)<30||features.some(f=>f.properties.k==='green'&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(g=>inside(p,g)));
 const ringsAt=p=>intoGreen(p)?FOOT_RINGS:YARD_RINGS;
@@ -595,8 +603,8 @@ const ringed=()=>plan?plan.pts.filter(t=>keepRings||aimed===t):[];
 function aim(t){if(aimed===t)return;aimed=t;drawRings();placeTags()}
 function drawRings(){
  const on=ringed();$('shot-set').hidden=!hole;$('cards').setAttribute('aria-pressed',keepCards);$('plays').setAttribute('aria-pressed',playsLike&&terrainAt());$('rings').setAttribute('aria-pressed',keepRings);
- map.getSource('rings').setData({type:'FeatureCollection',features:on.flatMap(({at:p})=>ringsAt(p).map(({n,yds,unit})=>{const r=yds/MY/RAD;
-  return{type:'Feature',properties:{n,unit},geometry:{type:'Polygon',coordinates:[Array.from({length:73},(_,i)=>{const t=i%72*Math.PI/36;return[p[0]+Math.cos(t)*r/kx(p),p[1]+Math.sin(t)*r]})]}}}))});
+ map.getSource('rings').setData({type:'FeatureCollection',features:on.flatMap(({at:p})=>ringsAt(p).map(({n,yds,unit},i,all)=>{const r=yds/MY/RAD;
+  return{type:'Feature',properties:{n,unit,far:i/(all.length-1)},geometry:{type:'Polygon',coordinates:[Array.from({length:73},(_,i)=>{const t=i%72*Math.PI/36;return[p[0]+Math.cos(t)*r/kx(p),p[1]+Math.sin(t)*r]})]}}}))});
  const n=on.reduce((n,t)=>n+ringsAt(t.at).length,0);
  while(ringTags.length<n)ringTags.push(new maplibregl.Marker({element:el('div',{className:'ring-tag'})}).setLngLat(plan.tee).addTo(map));
  while(ringTags.length>n)ringTags.pop().remove();
@@ -660,12 +668,12 @@ map.on('move',placeTags);
 // spacing it fits, and how strongly it is drawn depends only on how far apart that spacing is on screen. So as you zoom in, finer
 // lines fade in between the ones already there, and those slowly gain weight. No line changes place or vanishes.
 const RANKS=[50,10,2,1,.5,.25],FIRST_LINE='edge-topo-0.25';
-const topo={on:true,density:'medium',strength:25,color:'#ffffff'},topoOn=()=>topo.on&&(!course||terrainAt());
+const topo={on:true,tilted:false,density:'medium',strength:25,color:'#ffffff'},topoOn=()=>(tilt.active()?topo.tilted:topo.on)&&(!course||terrainAt());
 const APART={low:27,medium:17,high:11}; // pixels between lines, on typical ground for the hole, when a spacing has fully faded in
 const START_AT=.5; // the share of that distance at which it starts to show
 const COLORS={'#ffffff':'White','#ffb547':'Amber','#fff04a':'Yellow','#ff5a4a':'Red','#ff7be0':'Pink','#5fd8ff':'Blue','#15231c':'Black'};
 // Saves from before white became the default have no v: their color and strength are not used. Older ones hold a spacing in feet instead of a density.
-const readContours=()=>{try{const t=JSON.parse(localStorage.getItem('contours'));if(t){topo.on=t.on!==false;topo.density=APART[t.density]?t.density:t.every===1?'high':t.every>=5?'low':'medium';if(t.v===2){if(t.strength>=0&&t.strength<=100)topo.strength=t.strength;if(COLORS[t.color])topo.color=t.color}}}catch{}};readContours();
+const readContours=()=>{try{const t=JSON.parse(localStorage.getItem('contours'));if(t){topo.on=t.on!==false;topo.tilted=t.tilted===true;topo.density=APART[t.density]?t.density:t.every===1?'high':t.every>=5?'low':'medium';if(t.v===2){if(t.strength>=0&&t.strength<=100)topo.strength=t.strength;if(COLORS[t.color])topo.color=t.color}}}catch{}};readContours();
 function decodeTopo(rows){
  return{type:'FeatureCollection',features:rows.map(r=>{let x=r[1],y=r[2];const c=[[x/1e6,y/1e6]];
   for(let i=3;i<r.length;i+=2){x+=r[i];y+=r[i+1];c.push([x/1e6,y/1e6])}
@@ -806,7 +814,7 @@ function openGreen(g){
 }
 function fitGreen(){
  arriving=true;map.resize();map.stop();const{center,zoom,bearing}=frame(greenView[0],map.getBearing(),GREEN_ZOOM);
- map.once('moveend',()=>{arriving=false});map[still?'jumpTo':'flyTo']({center,zoom,bearing,duration:1100,essential:true});
+ map.once('moveend',()=>{arriving=false});map[still?'jumpTo':'flyTo']({center,zoom,bearing,pitch:0,duration:1100,essential:true});
 }
 function closeGreen(back){
  if(!greenView)return;greenView=null;document.body.classList.remove('on-green');drawGreenBar();
@@ -844,12 +852,12 @@ function clearDetail(){detailJob++;detail=null;dropLayer('art-detail')}
 const drawn=()=>{if($('load').textContent==='Drawing the hole')status('')}; // leaves any other message up
 function clearArt(){drawn();artJob++;artView=null;clearDetail();dropLayer(artLayer);artLayer='';dropOld()}
 // The drawing on screen stays while the map moves to another hole, until that hole's own drawing covers it. Each drawing is a layer of its own, art-1, art-2 and so on.
-let artLayer='',oldArt=[],artCount=0;
+let artLayer='',artPic=null,oldArt=[],artCount=0;
 function dropOld(){for(const l of oldArt)dropLayer(l);oldArt=[]}
 function leaveArt(){artJob++;artView=null;clearDetail();dropOld();if(artLayer)oldArt=[artLayer];artLayer=''}
 function showArt(r,mpp){
  clearDetail();if(artLayer)oldArt.push(artLayer);
- const id=artLayer='art-'+(++artCount),gone=oldArt,fade=gone.length&&!still;oldArt=[];artMpp=mpp;
+ const id=artLayer='art-'+(++artCount),gone=oldArt,fade=gone.length&&!still;oldArt=[];artMpp=mpp;artPic=r;
  map.addSource(id,{type:'canvas',canvas:r.canvas,coordinates:r.corners,animate:false});
  map.addLayer({id,type:'raster',source:id,paint:{'raster-fade-duration':0,'raster-opacity':fade?0:1,'raster-opacity-transition':{duration:220}}},'under-elev');
  if(!fade){gone.forEach(dropLayer);return}
@@ -921,13 +929,13 @@ const elev={on:false,opacity:65};let elevJob=0,elevKey='',tint=null,tintTimer=0;
 const readElev=()=>{try{const e=JSON.parse(localStorage.getItem('elevation'));if(e){elev.on=e.on===true;if(e.opacity>=0&&e.opacity<=100)elev.opacity=e.opacity}}catch{}};readElev();
 const HEIGHTS=['#1d6b45','#4f9650','#98c069','#e6e08f','#e3b967','#bf8145','#8f5a38','#b59a88','#ffffff'].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)));
 $('tints').style.background=`linear-gradient(90deg,${HEIGHTS.map(c=>`rgb(${c})`)})`;
-function clearElev(){elevJob++;elevKey='';clearTimeout(tintTimer);tintTimer=0;tint=null;dropLayer('elev');$('elev-key').hidden=true}
+function clearElev(){elevJob++;elevKey='';clearTimeout(tintTimer);tintTimer=0;tint=null;dropLayer('elev');tilt.colors();$('elev-key').hidden=true}
 async function drawElev(){
  $('elev').hidden=!hole;$('elev').setAttribute('aria-pressed',elevOn());$('elev-set').hidden=!hole||!elevOn();$('elev-opacity').value=elev.opacity;
  if(!hole||!elevOn()){clearElev();return}
  if(!features.length)return; // runs again once the outlines are in
  const key=[course.id,sub,hole.n].join();
- if(key===elevKey){if(map.getLayer('elev'))map.setPaintProperty('elev','raster-opacity',elev.opacity/100);return}
+ if(key===elevKey){if(map.getLayer('elev')){map.setPaintProperty('elev','raster-opacity',elev.opacity/100);tilt.colors()}return}
  clearElev();elevKey=key;const me=elevJob,h=hole;
  try{
   const s=await renderHole.load(sceneOf(course));if(me!==elevJob)return;
@@ -942,6 +950,7 @@ async function drawElev(){
   const ll=(x,y)=>[s.w+x/s.kx,s.n-y/s.ky];
   map.addSource('elev',{type:'canvas',canvas:c,coordinates:[ll(x0,y0),ll(x0+W,y0),ll(x0+W,y0+H),ll(x0,y0+H)],animate:false});
   map.addLayer({id:'elev',type:'raster',source:'elev',paint:{'raster-fade-duration':0,'raster-opacity':elev.opacity/100}},FIRST_LINE);
+  tint.corners=[ll(x0,y0),ll(x0+W,y0),ll(x0+W,y0+H),ll(x0,y0+H)];tilt.colors();
   $('elev-key').hidden=false;
  }catch(e){console.error(e);if(me===elevJob){elevKey='';oops('The elevation colors did not load.',drawElev)}}
 }
@@ -981,7 +990,7 @@ function paintElev(){
 }
 // Glide the colors to the range for the current view.
 function followView(){
- if(tintTimer||!tint)return;
+ if(tintTimer||!tint||tilt.active())return; // tilted, the colors keep their range
  const step=()=>{tintTimer=0;if(!tint)return;const[a,b]=elevRange(),near=.01*(b-a);if(Math.abs(a-tint.lo)<near&&Math.abs(b-tint.hi)<near)return;
   const done=Math.abs(a-tint.lo)<4*near&&Math.abs(b-tint.hi)<4*near;tint.lo=done?a:tint.lo+(a-tint.lo)*.45;tint.hi=done?b:tint.hi+(b-tint.hi)*.45;paintElev();tintTimer=setTimeout(step,45)};
  tintTimer=setTimeout(step,30);
@@ -991,11 +1000,11 @@ const setElev=e=>{Object.assign(elev,e);try{localStorage.setItem('elevation',JSO
 // A lock on what Pro would open here. Pressing one is answered by tiers.js.
 function drawLocks(){
  const lock=(id,on,kind)=>{const b=$(id);if(on){b.dataset.pro=kind;b.setAttribute('aria-description','Part of Pro')}else{delete b.dataset.pro;b.removeAttribute('aria-description')}},shut=!!course&&!terrainAt();
- for(const id of['art','elev','topo','plays','slopes'])lock(id,shut,'terrain');for(const id of['clubs','clubs-2'])lock(id,!tiers.clubs,'clubs');$('bag').classList.toggle('locked',!tiers.clubs);
+ for(const id of['art','elev','topo','plays','slopes','tilt'])lock(id,shut,'terrain');for(const id of['clubs','clubs-2'])lock(id,!tiers.clubs,'clubs');$('bag').classList.toggle('locked',!tiers.clubs);
 }
 async function drawArt(){
  drawLocks();$('view').hidden=!hole;$('art').setAttribute('aria-pressed',artOn());$('photo').setAttribute('aria-pressed',!artOn());$('relief-set').hidden=!hole||!artOn();drawElev();drawOutlines();
- if(!hole||!artOn()){clearArt();return}
+ if(!hole||!artOn()){clearArt();tilt.refresh();return}
  if(!features.length||!holeView)return; // drawn once the outlines arrive
  const v=holeView,key=[course.id,sub,hole.n,v.bearing,v.zoom,v.W,v.H,relief].join();if(key===artView)return;
  artView=key;const me=++artJob,h=hole,k=holeKey(h);let e=ahead.get(k);
@@ -1004,14 +1013,14 @@ async function drawArt(){
  try{
   const r=await e.art;e.ready=true;
   if(me!==artJob)return;
-  showArt(r,mppOf(v));drawn();if(!map.isMoving())drawDetail();prepareSoon();if(r.est>2&&!$('note').textContent)$('note').textContent='Some or all trees in this rendering are estimated from the satellite photo, because no tree height survey covers them.';
+  showArt(r,mppOf(v));drawn();tilt.refresh();if(!map.isMoving())drawDetail();prepareSoon();if(r.est>2&&!$('note').textContent)$('note').textContent='Some or all trees in this rendering are estimated from the satellite photo, because no tree height survey covers them.';
  }catch(e){console.error(e);if(me===artJob){artView=null;ahead.delete(k);drawn();oops('The rendering did not load.',drawArt)}}
 }
 
 // Zoomed well in, draw the part in view again at full sharpness on top.
 async function drawDetail(){
  const mpp=perPx()*.3048006096;
- if(!artOn()||!hole||!artLayer||mpp>artMpp*.62){if(detail)clearDetail();return}
+ if(tilt.active()||!artOn()||!hole||!artLayer||mpp>artMpp*.62){if(detail)clearDetail();return}
  const box=map.getContainer(),at=map.getCenter(),br=map.getBearing(),w=box.clientWidth*mpp,h=box.clientHeight*mpp;
  if(detail&&detail.relief===relief&&Math.abs(detail.br-br)<1&&mpp/detail.mpp>.6&&mpp/detail.mpp<1.6){
   const b=br*RAD,dx=(at.lng-detail.at.lng)*Math.cos(at.lat*RAD)*111320,dy=(detail.at.lat-at.lat)*111195;
@@ -1185,6 +1194,7 @@ window.golfApp={
  name:k=>courses.find(c=>c.id===k.split('/')[0])?.name||'another course',
  openBag:()=>openBag(),
  at:()=>({key:course&&hole?planKey():'',id:course?.id,locked:!!hole&&!terrainAt(),sample:course?.sample?`${course.id}/0/${course.sample[0]}`:''}),
+ tilt:()=>tilt.state(),
  trees:()=>marked.map(t=>{const q=map.project(t.at),b=map.getContainer().getBoundingClientRect();return{x:q.x+b.x,y:q.y+b.y,clear:t.gap>=0}}), // the marked trees on the screen, for the site checks
  sampleNames:()=>`holes ${course.sample.slice(0,-1).join(', ')} and ${course.sample.at(-1)}`,
  async open(k){const[id,s,n]=k.split('/');if(!hole||course.id!==id||planKey()!==k)await go(id,+s,n);return!!hole&&planKey()===k},
@@ -1214,7 +1224,7 @@ let terrainOn=tiers.terrain,clubsOn=tiers.clubs;
 // sync.js brought in changes from the person's account. The keys say what changed.
 addEventListener('account-data',e=>{
  const has=k=>e.detail.some(x=>x.startsWith(k));
- readSaved();readFavs();readBag();readPlaysLike();readRings();readCards();readHand();readTees();readContours();readSlopes();readArt();readElev();$('relief').value=relief;
+ readSaved();readFavs();readBag();readPlaysLike();readRings();readCards();readHand();readTees();readContours();readSlopes();readArt();readElev();tilt.read();$('relief').value=relief;
  if(!courses.length){driver=teeClub()?.yds||driver;return}
  if(has('bag')){useBag();if($('bag').open)drawBag()}
  if(has('plan.')){showPlanned();if(hole&&!plan?.moved)drawPlan()}else if(has('fav.'))drawFavs();
@@ -1280,7 +1290,7 @@ $('plan-note').oninput=()=>{plan.note=$('plan-note').value;plan.moved=true;plans
 $('whole').onclick=()=>pick(null);$('all-holes').onclick=()=>{whole=!whole;strip();$('holes').scrollLeft=0};
 const step=d=>{const h=course.sets[sub].holes,i=hole?h.indexOf(hole)+d:d>0?0:h.length-1;pick(h[(i+h.length)%h.length],false,!!hole)};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
-$('topo').onclick=()=>setTopo({on:!topo.on});
+$('topo').onclick=()=>setTopo(tilt.active()?{tilted:!topo.tilted}:{on:!topo.on}); // off at first in the tilted view, where they crowd the slopes;
 $('density').onchange=()=>setTopo({density:$('density').value});
 $('strength').oninput=()=>setTopo({strength:+$('strength').value});
 $('colors').replaceChildren(...Object.entries(COLORS).map(([c,n])=>{const b=el('button',{className:'dot',title:n,onclick:()=>setTopo({color:c})});b.dataset.c=c;b.style.setProperty('--c',c);b.setAttribute('aria-label',n);return b}));
@@ -1337,9 +1347,9 @@ map.on('load',async()=>{
  map.addLayer({id:'trees-edge',type:'line',source:'trees',filter:tree('hit'),paint:{'line-color':'#ff4a3d','line-width':2.25}});
  map.addLayer({id:'trees-ring-edge',type:'line',source:'trees',filter:tree('clear'),paint:{'line-color':'#06231a','line-width':5,'line-opacity':.4,'line-blur':1.5}});
  map.addLayer({id:'trees-ring',type:'line',source:'trees',filter:tree('clear','dim'),paint:{'line-color':'#fff','line-width':['match',['get','k'],'dim',1.5,2.25],'line-opacity':['match',['get','k'],'dim',.4,1],'line-dasharray':[2.6,1.7]}});
- map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#ff9a4d','fill-opacity':.09}});
- map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#10261d','line-width':4.5,'line-opacity':.45}});
- map.addLayer({id:'rings',type:'line',source:'rings',paint:{'line-color':'#ffb27a','line-width':2}});
+ map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#fff','fill-opacity':.05}});
+ map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#06231a','line-width':2.75,'line-opacity':['interpolate',['linear'],['get','far'],0,.45,1,.18]}});
+ map.addLayer({id:'rings',type:'line',source:'rings',paint:{'line-color':'#fff','line-width':1.25,'line-opacity':['interpolate',['linear'],['get','far'],0,1,1,.4]}});
  map.addLayer({id:'arcs-edge',type:'line',source:'arcs',layout:{'line-cap':'round'},paint:{'line-color':'#10261d','line-width':['case',['==',['get','k'],'stock'],7,4.5],'line-opacity':.5}});
  map.addLayer({id:'arcs-range',type:'line',source:'arcs',filter:['==',['get','k'],'range'],paint:{'line-color':'#bfeaff','line-width':2.5,'line-dasharray':[2.5,1.5]}});
  map.addLayer({id:'arcs-stock',type:'line',source:'arcs',filter:['==',['get','k'],'stock'],layout:{'line-cap':'round'},paint:{'line-color':'#ffe14a','line-width':4}});
