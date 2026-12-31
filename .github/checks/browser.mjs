@@ -139,9 +139,11 @@ async function account(){
 async function tiers(){
   const page=await browser.newPage();await page.setViewport({width:1300,height:800});
   page.on('pageerror',e=>problems.push(`Limits: ${e.message}`));
+  // Every note that shows, with its time, for the message when a step times out.
+  await page.evaluateOnNewDocument(()=>{window.NOTES=[];let was='';new MutationObserver(()=>{const t=document.getElementById('toast')?.textContent||'';if(t!==was)NOTES.push([Math.round(performance.now()),was=t])}).observe(document,{childList:true,subtree:true})});
   const files=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(/\/(topo\/.*|scene\/.*\.png)$/.test(p))files.push(p)});
   const two=courses.filter(c=>c.sample&&c.sets[0].holes.length>=9&&c.sample.join()==='1,2,3').slice(0,2),holeOf=(c,n)=>`#${c.id}-hole-${n}`;
-  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000},...a)}catch{throw Error(`Limits: timed out waiting for ${what}. Window: "${await page.$eval('#ask',e=>e.textContent).catch(()=>'')}"`)}};
+  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000},...a)}catch{throw Error(`Limits: timed out waiting for ${what}. Window: "${await page.$eval('#ask',e=>e.textContent).catch(()=>'')}" Notes so far: ${await page.evaluate(()=>JSON.stringify([NOTES,golfApp.at(),localStorage.getItem('lockTold'),Math.round(performance.now())])).catch(()=>'')}`)}};
   const press=text=>page.evaluate(t=>{const b=[...document.querySelectorAll('#ask[open] button'),...document.querySelectorAll('#toast button')].find(b=>b.textContent===t);if(!b)throw Error(`Limits: no button "${t}"`);b.click()},text);
   const count=n=>until(`${n} saved plans`,n=>Object.keys(JSON.parse(localStorage.getItem('plans'))||{}).length===n,n);
   const at=async(c,n)=>{await page.evaluate(h=>{location.hash=h},holeOf(c,n));await until(`hole ${n}`,key=>golfApp.at().key===key&&document.querySelectorAll('.spot').length,`${c.id}/0/${n}`)};
@@ -240,6 +242,10 @@ async function ease(){
  await press('#hint-done');await page.reload({waitUntil:'load'});await until('hole 2 after a reload',()=>golfApp.at().key==='druids-glen/0/2'&&document.querySelectorAll('.yds').length);await must('the hint came back after it was closed',()=>document.getElementById('hint').hidden);
  await page.evaluate(()=>document.querySelectorAll('.yds:not(.open)').forEach(e=>e.click()));
  await until('open shot cards to be clear of the buttons and edges',()=>{const o=[...document.querySelectorAll('#menu,#layers,#bar')].map(e=>e.getBoundingClientRect());return[...document.querySelectorAll('.yds.open')].map(e=>e.getBoundingClientRect()).every(r=>r.left>=0&&r.right<=innerWidth&&!o.some(q=>q.left<r.right-3&&q.right>r.left+3&&q.top<r.bottom-3&&q.bottom>r.top+3))});
+ await until('the map to stand still',()=>{const r=document.querySelector('.spot.green').getBoundingClientRect(),at=r.x+','+r.y,n=window.still?.at===at?window.still.n+1:0;window.still={at,n};return n>20});
+ await page.tap('.spot.green');await until('the green a tap zooms in on, with its slope',()=>document.body.classList.contains('on-green')&&/downhill.*\d+%/.test(document.getElementById('green-text').textContent));
+ await press('#slopes');await must('the slope lines do not turn off',()=>/off/.test(document.getElementById('green-text').textContent)&&localStorage.getItem('slopes')==='off');await press('#green-on');await must('the slope lines do not turn on again',()=>document.getElementById('slopes').getAttribute('aria-pressed')==='true');
+ await press('#green-back');await until('the hole after its green',()=>document.getElementById('green-bar').hidden&&!document.body.classList.contains('on-green')&&[...document.querySelectorAll('.yds')].some(e=>e.offsetParent));
  await press('#clubs-2');await page.$eval('#yds-0',e=>{e.value=900;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))});await must('a club distance out of range is not explained',()=>/Enter 10 to 400/.test(document.querySelector('#bag-list .limit').textContent)&&document.getElementById('yds-0').value==='250');
  await page.evaluate(()=>localStorage.clear());await page.close();
  console.log('✓ Ease');

@@ -24,7 +24,7 @@ map.touchPitch.disable();
 map.getContainer().append($('elev-key'),$('load'));
 
 // Camera that shows every point with the map turned to `bearing`.
-function frame(points,bearing){
+function frame(points,bearing,most=19){
  const box=map.getContainer(),W=box.clientWidth,H=box.clientHeight;
  const tall=W<H,pad={t:tall||!hole?66:44,b:course?$('dock').offsetHeight+(W<=1100?34:26):30,x:Math.min(54,W*.12)}; // clear of the buttons on top and the hole bar
  const a=-bearing*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
@@ -33,7 +33,7 @@ function frame(points,bearing){
  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
  const w=W-2*pad.x,h=H-pad.t-pad.b;
  const scale=Math.min(w/(x1-x0||1e-9),h/(y1-y0||1e-9)); // px per mercator unit
- const zoom=Math.min(19,Math.log2(scale/512)),px=512*2**zoom;
+ const zoom=Math.min(most,Math.log2(scale/512)),px=512*2**zoom;
  const cx=(x0+x1)/2,cy=(y0+y1)/2-(pad.t-pad.b)/2/px;
  return{center:new maplibregl.MercatorCoordinate(cx*c+cy*s,-cx*s+cy*c).toLngLat(),zoom,bearing,across:x1-x0,tall:y1-y0};
 }
@@ -229,6 +229,8 @@ function placePoints(){
    const b=el('button',{className:'spot'},el('i',{textContent:tee?hole.n:''}));let was=null;
    m=new maplibregl.Marker({element:b,draggable:true}).setLngLat(where()).addTo(map);movers.set(t,m);
    if(!tee)b.title='Drag to move';
+   let dragged=false;b.addEventListener('pointerdown',()=>{dragged=false});m.on('dragstart',()=>{dragged=true});
+   b.onclick=()=>{if(!tee&&!dragged)pressGreen(t.at);dragged=false};
    const moved=()=>{const p=m.getLngLat(),at=[p.lng,p.lat];if(tee)plan.tee=at;else{clearTimeout(ringTimer);aimed=t;movePoint(t,at,was||=moveStart(t))}
     plan.moved=true;plans.set(key,plan);measure();if(!tee)showArcs(starts()[plan.pts.indexOf(t)],at)};
    m.on('drag',moved);m.on('dragend',()=>{was=null;aim(null);hideArcs(2500);if(tee)stopPlacing()});
@@ -236,7 +238,7 @@ function placePoints(){
     e.preventDefault();e.stopPropagation();const p=map.project(m.getLngLat());m.setLngLat(map.unproject([p.x+d[0]*4,p.y+d[1]*4]));moved();was=null;ringTimer=setTimeout(()=>aim(null),1200);hideArcs(2500);if(tee)stopPlacing()};
   }
   const b=m.getElement(),last=i===all.length-1;for(const[c,on]of[['tee',tee],['drive',!tee&&!last],['green',last]])b.classList.toggle(c,on);
-  b.setAttribute('aria-label',(tee?`Hole ${hole.n} start`:pointName(i-1))+'. Drag it, or use the arrow keys, to move it.');
+  b.setAttribute('aria-label',(tee?`Hole ${hole.n} start`:pointName(i-1))+'. Drag it, or use the arrow keys, to move it.'+(!tee&&last?' Press it to see the slopes of the green.':''));
  });
 }
 // While an aim point moves: arcs from where the shot starts, for the suggested club and for one club longer and shorter.
@@ -286,7 +288,7 @@ function heightAt(p){
  const x=Math.round((p[0]-s.w)*s.kx-.5),y=Math.round((s.n-p[1])*s.ky-.5);if(x<1||y<1||x>s.W-2||y>s.H-2)return NaN;
  let t=0;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)t+=s.z[(y+j)*s.W+x+i];return(t/9+s.base)/.3048006096;
 }
-function loadGround(){const c=course;if(terrainAt()&&ground?.id!==c.id)renderHole.load(sceneOf(c)).then(s=>{if(c===course){ground={id:c.id,s};if(plan)measure()}}).catch(()=>{})} // without it, shots just show no height
+function loadGround(){const c=course;if(terrainAt()&&ground?.id!==c.id)renderHole.load(sceneOf(c)).then(s=>{if(c===course){ground={id:c.id,s};if(plan)measure();drawSlopes()}}).catch(()=>{})} // without it, shots just show no height
 // Trees in the way of a shot. A ball climbs to RISE times the shot's length and comes down along the shape in FLIGHT, by club: flights simulated with lift and drag matched to
 // TrackMan's tour averages, scaled to the length of the shot. Clubs that were not simulated sit between their neighbors. Wind and bounces are not included.
 const RISE={Driver:.116,'Mini driver':.118,'2 wood':.12,'3 wood':.122,'4 wood':.128,'5 wood':.135,'7 wood':.145,'9 wood':.155,'11 wood':.165,
@@ -648,7 +650,7 @@ const apart=s=>s/slope/perPx()/APART[topo.density]; // how far apart lines of sp
 // A value that follows the zoom: `curve` lists [apart, value] pairs.
 const byZoom=(s,curve)=>{const c=2*Math.PI*MY*Math.cos((course?(course.bbox[1]+course.bbox[3])/2:47.5)*RAD)*3/512;return['interpolate',['linear'],['zoom'],...curve.flatMap(([d,v])=>[Math.log2(d*APART[topo.density]*slope*c/s),v])]};
 function drawTopo(){
- $('topo').setAttribute('aria-pressed',topoOn());$('topo-set').hidden=!topoOn()||!course;$('topo').hidden=$('lines').hidden=!course;
+ $('topo').setAttribute('aria-pressed',topoOn());$('topo-set').hidden=!course||!topoOn()&&!slopesOn();$('topo').hidden=$('lines').hidden=!course;
  $('density').value=topo.density;$('strength').value=topo.strength;
  for(const b of $('colors').children)b.setAttribute('aria-pressed',b.dataset.c===topo.color);
  const o=topo.strength/100,black=topo.color==='#15231c',on=topoOn()?'visible':'none',top=Math.min(1,o*1.9),tinted=!!hole&&elevOn(); // light lines need a dark edge on the white end of the elevation colors
@@ -664,7 +666,7 @@ function drawTopo(){
   const labels=byZoom(s,[[2.3,0],[3.3,Math.min(1,o+.35)]]);map.setPaintProperty('label-'+l,'icon-opacity',s>=10?Math.min(1,o+.35):labels);
   map.setLayerZoomRange('label-'+l,s>=10?0:Math.min(24,Math.max(0,labels[3])),24);
  }
- drawGap();
+ drawGap();drawSlopes();
 }
 function drawGap(){
  if(!topoOn()||!course){$('gap').textContent='';return}
@@ -710,10 +712,88 @@ function nearHoles(c,s){
 map.on('moveend',()=>{if(map.getSource('topo')){drawDense();drawDetail();prepareSoon()}});
 map.on('zoom',e=>{if(!zoomTimer&&map.getSource('topo'))zoomTimer=setTimeout(()=>{zoomTimer=0;e.originalEvent?drawDense():drawGap()},150)}); // keep finer lines coming during a pinch or scroll
 const setTopo=t=>{Object.assign(topo,t);try{localStorage.setItem('contours',JSON.stringify({...topo,v:2}))}catch{}drawTopo();drawDense()};
+// Slope lines on the greens: small arrows that point downhill, longer where the ground is steeper. They use the color, strength and density of the contour lines and show from the zoom
+// where the scale reads 30 ft. The slope at a spot is that of the plane that best fits the height grid within 4 m on the same green, which evens out the grid's centimetre or two of noise.
+const slopes={on:true},slopesOn=()=>slopes.on&&!!hole&&terrainAt();
+const readSlopes=()=>{try{slopes.on=localStorage.getItem('slopes')!=='off'}catch{}};readSlopes();
+const SLOPES_FROM=50; // feet across 100 pixels, where the scale goes from 50 ft to 30 ft
+const GAP={low:52,medium:32,high:20},FLAT=.5; // least pixels between arrows, and the percent under which a spot counts as flat
+let slopeShown='';const greensOf=()=>features.filter(f=>f.properties.k==='green').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
+const slopeFields=new WeakMap();
+// The slope on a 1 m grid over one green: a map from 'x,y' to [x, y, percent, direction downhill east, south].
+function slopeField(g,s){
+ const was=slopeFields.get(g);if(was?.s===s)return was.f;
+ const ring=g[0].map(p=>[(p[0]-s.w)*s.kx,(s.n-p[1])*s.ky]),xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]),pts=[],f=new Map();
+ for(let y=Math.floor(Math.min(...ys));y<=Math.max(...ys);y++)for(let x=Math.floor(Math.min(...xs));x<=Math.max(...xs);x++)
+  if(x>=0&&y>=0&&x<s.W&&y<s.H&&s.z[y*s.W+x]>0&&inside([x+.5,y+.5],[ring]))pts.push([x,y,s.z[y*s.W+x]]);
+ const at=new Map(pts.map(p=>[p[0]+','+p[1],p]));
+ for(const[x,y]of pts){
+  let n=0,W=0,X=0,Y=0,Z=0,XX=0,XY=0,YY=0,XZ=0,YZ=0;
+  for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){const d=i*i+j*j,p=d<=16&&at.get((x+i)+','+(y+j));if(!p)continue;const w=Math.exp(-d/4.5),z=p[2];n++;W+=w;X+=w*i;Y+=w*j;Z+=w*z;XX+=w*i*i;XY+=w*i*j;YY+=w*j*j;XZ+=w*i*z;YZ+=w*j*z}
+  if(n<12)continue;const a=XX-X*X/W,b=XY-X*Y/W,c=YY-Y*Y/W,u=XZ-X*Z/W,v=YZ-Y*Z/W,D=a*c-b*b;if(D<1e-6)continue;
+  const gx=(u*c-v*b)/D,gy=(v*a-u*b)/D,m=Math.hypot(gx,gy);f.set(x+','+y,[x+.5,y+.5,m*100,m?-gx/m:0,m?-gy/m:0]);
+ }
+ slopeFields.set(g,{s,f});return f;
+}
+function drawSlopes(){
+ if(!map.getSource('slopes'))return;
+ $('slopes').setAttribute('aria-pressed',slopesOn());$('slopes').hidden=!hole;drawGreenBar();
+ const ft=perPx(),s=ground?.id===course?.id&&ground?.s,show=slopesOn()&&s&&features.length&&ft*100<SLOPES_FROM,mpp=ft*.3048006096;
+ const every=Math.max(1,Math.ceil(GAP[topo.density]*mpp)),b=show&&map.getBounds(),key=show?[course.id,hole.n,every,!!greenView,features.length,topo.color,topo.strength].join():'';
+ const seen=show?greensOf().filter(g=>g[0].some(p=>b.contains(p))||greenView===g||inside(map.getCenter().toArray(),g)):[],now=key&&key+seen.map(g=>g[0][0]).join();
+ if(now===slopeShown)return;slopeShown=now;
+ const o=topo.strength/100,line=Math.min(1,o*3),black=topo.color==='#15231c'; // short lines on a pale green need more than long contour lines to read the same
+ for(const[l,c,w,a]of[['slopes-edge',black?'#ffffff':'#10261d',3.4,line*(black?.3:.55)],['slopes',topo.color,1.7,line]]){map.setPaintProperty(l,'line-color',c);map.setPaintProperty(l,'line-width',w);map.setPaintProperty(l,'line-opacity',a)}
+ map.setLayoutProperty('slopes-label','icon-image',['concat',`pct-${topo.color.slice(1)}-`,['to-string',['get','pct']]]);map.setPaintProperty('slopes-label','icon-opacity',Math.min(1,o+.45));
+ const out=[],apart=greenView?every*Math.ceil(78*mpp/every):0,line2=(c)=>({type:'Feature',properties:{},geometry:{type:'MultiLineString',coordinates:c}});
+ for(const g of seen)for(const[x,y,pct,dx,dy]of slopeField(g,s).values()){
+  const i=Math.floor(x),j=Math.floor(y);if(i%every||j%every)continue;
+  const ll=(a,b)=>[s.w+a/s.kx,s.n-b/s.ky];
+  if(apart&&i%apart===0&&j%apart===0){out.push({type:'Feature',properties:{pct:Math.round(pct)},geometry:{type:'Point',coordinates:ll(x,y)}});continue}
+  if(pct<FLAT){const q=every*.06;out.push(line2([[ll(x-q,y),ll(x+q,y)]]));continue}
+  const L=every*(.3+.5*Math.min(1,pct/6))/2,h=Math.min(every*.17,8*mpp),tip=[x+dx*L,y+dy*L],barb=k=>ll(tip[0]-dx*h-dy*k*h*.75,tip[1]-dy*h+dx*k*h*.75);
+  out.push(line2([[ll(x-dx*L,y-dy*L),ll(...tip)],[barb(1),ll(...tip),barb(-1)]]));
+ }
+ map.getSource('slopes').setData({type:'FeatureCollection',features:out});
+}
+map.on('moveend',drawSlopes);
+const setSlopes=on=>{slopes.on=on;try{localStorage.setItem('slopes',on?'on':'off')}catch{}drawTopo()};
+// Pressing a green fills the view with it, with more arrows and the slope in percent. Moving well away from it, or the button in the bar, ends that.
+let greenView=null,arriving=false;const HOLE_ZOOM=map.getMaxZoom(),GREEN_ZOOM=21.5;
+const greenAt=p=>hole&&terrainAt()?greensOf().find(g=>inside(p,g)):null;
+// A press while the outlines are still loading counts once they are there.
+let pressed=null;
+function pressGreen(p){
+ pressed=null;if(!hole||placing||greenView)return;if(!features.length){pressed={key:planKey(),p};return}
+ const g=greenAt(p);if(g)openGreen(g);
+}
+function openGreen(g){
+ if(greenView===g)return;greenView=g;arriving=true;sheet(false);if(phone.matches)layersPanel(false);map.setMaxZoom(GREEN_ZOOM);document.body.classList.add('on-green');drawGreenBar();fitGreen();
+}
+function fitGreen(){
+ arriving=true;map.resize();map.stop();const{center,zoom,bearing}=frame(greenView[0],map.getBearing(),GREEN_ZOOM);
+ map.once('moveend',()=>{arriving=false});map[still?'jumpTo':'flyTo']({center,zoom,bearing,duration:1100,essential:true});
+}
+function closeGreen(back){
+ if(!greenView)return;greenView=null;document.body.classList.remove('on-green');drawGreenBar();
+ const done=()=>{if(!greenView&&map.getZoom()<=HOLE_ZOOM)map.setMaxZoom(HOLE_ZOOM)};
+ if(back&&hole){fitHole(hole);map.once('moveend',done);$('pick').focus({preventScroll:true})}else done();
+ drawSlopes();placeTags();
+}
+map.on('moveend',()=>{
+ if(greenView&&!arriving&&(perPx()*100>=SLOPES_FROM||!greenView[0].some(p=>map.getBounds().contains(p))&&!inside(map.getCenter().toArray(),greenView)))closeGreen();
+ else if(!greenView&&map.getMaxZoom()>HOLE_ZOOM&&map.getZoom()<=HOLE_ZOOM)map.setMaxZoom(HOLE_ZOOM);
+});
+function drawGreenBar(){
+ $('green-bar').hidden=!greenView;if(!greenView)return;
+ const s=ground?.id===course?.id&&ground?.s,v=s?[...slopeField(greenView,s).values()].map(q=>q[2]).sort((a,b)=>a-b):[],at=q=>Math.round(v[Math.floor((v.length-1)*q)]);
+ $('green-text').textContent=!s?'Loading the slopes':!v.length?'The slopes of this green are not mapped':!slopes.on?'Slope lines are off':`Arrows point downhill. Mostly ${at(.1)} to ${at(.9)}% slope.`;
+ $('green-on').hidden=slopes.on||!v.length;
+}
 // Elevation labels are drawn as small pictures, since the page cannot load map fonts.
 map.on('styleimagemissing',e=>{
- const m=/^ft-([0-9a-f]{6})-(-?\d+)$/.exec(e.id);if(!m||map.hasImage(e.id))return;
- const c=document.createElement('canvas'),g=c.getContext('2d'),f='600 24px Archivo, system-ui, sans-serif',t=m[2]+' ft';
+ const m=/^(?:ft|pct)-([0-9a-f]{6})-(-?\d+)$/.exec(e.id);if(!m||map.hasImage(e.id))return;
+ const c=document.createElement('canvas'),g=c.getContext('2d'),f='600 24px Archivo, system-ui, sans-serif',t=m[2]+(e.id[0]==='p'?'%':' ft');
  g.font=f;c.width=Math.ceil(g.measureText(t).width)+12;c.height=32;
  g.font=f;g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=6;g.strokeStyle=m[1]==='15231c'?'#ffffff':'#10261d';g.fillStyle='#'+m[1];
  g.strokeText(t,c.width/2,17);g.fillText(t,c.width/2,17);
@@ -877,7 +957,7 @@ const setElev=e=>{Object.assign(elev,e);try{localStorage.setItem('elevation',JSO
 // A lock on what Pro would open here. Pressing one is answered by tiers.js.
 function drawLocks(){
  const lock=(id,on,kind)=>{const b=$(id);if(on){b.dataset.pro=kind;b.setAttribute('aria-description','Part of Pro')}else{delete b.dataset.pro;b.removeAttribute('aria-description')}},shut=!!course&&!terrainAt();
- for(const id of['art','elev','topo','plays'])lock(id,shut,'terrain');for(const id of['clubs','clubs-2'])lock(id,!tiers.clubs,'clubs');$('bag').classList.toggle('locked',!tiers.clubs);
+ for(const id of['art','elev','topo','plays','slopes'])lock(id,shut,'terrain');for(const id of['clubs','clubs-2'])lock(id,!tiers.clubs,'clubs');$('bag').classList.toggle('locked',!tiers.clubs);
 }
 async function drawArt(){
  drawLocks();$('view').hidden=!hole;$('art').setAttribute('aria-pressed',artOn());$('photo').setAttribute('aria-pressed',!artOn());$('relief-set').hidden=!hole||!artOn();drawElev();drawOutlines();
@@ -1008,7 +1088,7 @@ function drawHoles(){
 function spaceHoles(){const at=marks.map(m=>map.project(m.getLngLat()));marks.forEach((m,i)=>{let d=60;at.forEach((q,j)=>{if(j!==i)d=Math.min(d,Math.hypot(q.x-at[i].x,q.y-at[i].y))});m.getElement().style.setProperty('--spare',Math.max(0,Math.min(8,(d-28)/2))+'px')})}
 map.on('moveend',spaceHoles);
 function pick(h,quiet,replace){ // replace: the address changes without a new step for the Back button
- const lost=document.activeElement?.closest('#holes,.hole,#whole');if(placing)stopPlacing();hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
+ const lost=document.activeElement?.closest('#holes,.hole,#whole');if(placing)stopPlacing();closeGreen();hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
  holeView=null;slope=SLOPE;slopeKey='';h&&artOn()?leaveArt():clearArt();drawBar();drawHoles();drawPlan();drawTopo();
  drawHint();if(h){fitHole(h);useLines(h)}
  else{drawArt();const s=course.sets[sub];fit(course.sets.length>1?s.holes.flatMap(x=>x.fit):corners(course.bbox))}
@@ -1056,10 +1136,10 @@ async function go(id,k=0,n,replace){
   map.addSource(p,{type:'image',url:new URL(`img/${file}.jpg`,location.href).href,coordinates:corners(box)});
   map.addLayer({id:p,type:'raster',source:p,paint:{'raster-fade-duration':200}},'under-elev')}
  if(terrainAt(null,c))tiers.file(`topo/${sceneOf(c)}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(t=>{if(me===loads){coarse=decodeTopo(t);if(!dense)map.getSource('topo').setData(coarse)}}).catch(()=>{if(me===loads)oops('The contour lines for this course did not load.',reopen)});
- try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});
+ try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});drawSlopes();
   fairways=g.features.filter(f=>f.properties.k==='fairway').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
   if(hole&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}
-  drawArt()}}catch{if(me===loads)oops('The outlines for this course did not load.',reopen)}
+  drawArt();if(hole&&pressed?.key===planKey())pressGreen(pressed.p)}}catch{if(me===loads)oops('The outlines for this course did not load.',reopen)}
 }
 const place=()=>location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);
 function route(){const m=place();go(m?.[1],m?.[2]?m[2]-1:0,m?.[3],true)}
@@ -1099,7 +1179,7 @@ let terrainOn=tiers.terrain,clubsOn=tiers.clubs;
 // sync.js brought in changes from the person's account. The keys say what changed.
 addEventListener('account-data',e=>{
  const has=k=>e.detail.some(x=>x.startsWith(k));
- readSaved();readFavs();readBag();readPlaysLike();readRings();readCards();readHand();readTees();readContours();readArt();readElev();$('relief').value=relief;
+ readSaved();readFavs();readBag();readPlaysLike();readRings();readCards();readHand();readTees();readContours();readSlopes();readArt();readElev();$('relief').value=relief;
  if(!courses.length){driver=teeClub()?.yds||driver;return}
  if(has('bag')){useBag();if($('bag').open)drawBag()}
  if(has('plan.')){showPlanned();if(hole&&!plan?.moved)drawPlan()}else if(has('fav.'))drawFavs();
@@ -1116,7 +1196,7 @@ addEventListener('pointerdown',e=>{if(phone.matches&&!e.target.closest('#tools')
 $('menu').onclick=()=>{phone.matches?drawer(true):fold(false,true);if(!phone.matches)$('q').focus()};
 $('fold').onclick=()=>{phone.matches?drawer(false):fold(true,true);$('menu').focus()};
 $('shade').onclick=()=>{drawer(false);$('menu').focus()};
-addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.body.classList.contains('open')){drawer(false);$('menu').focus()}layersPanel(false);if(hole)sheet(false)}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(greenView&&!placing&&!document.body.matches('.layers,.sheet,.open'))closeGreen(true);if(document.body.classList.contains('open')){drawer(false);$('menu').focus()}layersPanel(false);if(hole)sheet(false)}});
 function drawBag(){
  drawHand();
  $('bag-list').replaceChildren(...bag.map((c,i)=>{
@@ -1174,7 +1254,9 @@ $('cards').onclick=()=>{keepCards=!keepCards;try{localStorage.setItem('cards',ke
 $('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aimed=null;drawRings();placeTags()};
 $('tee').onchange=e=>pickTee(e.target.value);
 addEventListener('keydown',e=>{if(e.key==='Escape')stopPlacing()});
-map.on('click',e=>{if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}});
+map.on('click',e=>{if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
+ pressGreen(e.lngLat.toArray())});
+$('green-back').onclick=()=>closeGreen(true);$('green-on').onclick=()=>setSlopes(true);$('slopes').onclick=()=>setSlopes(!slopes.on);
 $('plays').onclick=()=>{playsLike=!playsLike;try{localStorage.setItem('playsLike',playsLike)}catch{}hideArcs();if(plan)measure()};
 $('elev').onclick=()=>setElev({on:!elev.on});
 $('elev-opacity').oninput=()=>setElev({opacity:+$('elev-opacity').value});
@@ -1183,7 +1265,7 @@ $('photo').onclick=()=>{if(art)setArt(false)};$('art').onclick=()=>{if(!art)setA
 const setArt=on=>{art=on;try{localStorage.setItem('rendering',art?'1':'0')}catch{}status('');drawBar();drawArt()};
 let wide;const sizer=new ResizeObserver(()=>{const w=map.getContainer().clientWidth+'x'+map.getContainer().clientHeight;if(wide&&w!==wide&&courses.length)course?refit():fit(corners(county));wide=w});
 sizer.observe($('map'));
-const refit=()=>{map.resize();hole?fitHole(hole):pick(null,true)};
+const refit=()=>{map.resize();if(greenView){fitGreen();return}hole?fitHole(hole):pick(null,true)};
 
 map.on('error',e=>{if(e.sourceId==='photo'||/img\//.test(e.error?.message||'')){if($('load').textContent==='Loading satellite photo')status('');oops('The satellite photo did not load.',()=>course?reopen():location.reload())}});
 map.on('data',e=>{if(e.sourceId==='photo'&&map.getSource('photo')&&map.isSourceLoaded('photo')&&$('load').textContent==='Loading satellite photo')status('')});
@@ -1195,7 +1277,7 @@ map.on('load',async()=>{
  }catch{status('');oops('The course list did not load. Check your connection.',()=>location.reload());return}
  map.addSource('county',{type:'image',url:new URL('img/county.jpg',location.href).href,coordinates:corners([-122.8,47.0,-121.5,47.92])});
  map.addLayer({id:'county',type:'raster',source:'county'});
- map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('ends',{type:'geojson',data:empty});map.addSource('leash',{type:'geojson',data:empty,tolerance:0});map.addSource('trees',{type:'geojson',data:empty,tolerance:0});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
+ map.addSource('geo',{type:'geojson',data:empty,tolerance:.1});map.addSource('path',{type:'geojson',data:empty});map.addSource('shots',{type:'geojson',data:empty});map.addSource('arcs',{type:'geojson',data:empty});map.addSource('ends',{type:'geojson',data:empty});map.addSource('slopes',{type:'geojson',data:empty,tolerance:0});map.addSource('leash',{type:'geojson',data:empty,tolerance:0});map.addSource('trees',{type:'geojson',data:empty,tolerance:0});map.addSource('rings',{type:'geojson',data:empty,tolerance:.05});
  map.addSource('topo',{type:'geojson',data:empty,tolerance:.2});
  const only=s=>{const k=RANKS.indexOf(s),own=['==',['%',['get','ft'],s],0];return k?['all',own,['!=',['%',['get','ft'],RANKS[k-1]],0]]:own}; // lines whose widest spacing is s
  map.addLayer({id:'under-elev',type:'background',layout:{visibility:'none'}}); // keeps the photo and rendering below the elevation colors
@@ -1211,6 +1293,8 @@ map.on('load',async()=>{
  map.addLayer({id:'plans-edge',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#10261d','line-width':5,'line-opacity':faint(.5)}});map.addLayer({id:'plans',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#fff','line-width':2.5,'line-opacity':faint(1)}});
  map.addLayer({id:'plans-dot',type:'circle',source:'path',filter:kind(2),paint:{'circle-radius':4.5,'circle-color':'#3c5697','circle-stroke-color':'#fff','circle-stroke-width':2,'circle-opacity':faint(1),'circle-stroke-opacity':faint(1)}});
  for(const s of[1,2,10,50])map.addLayer({id:`label-topo-${s}`,type:'symbol',source:'topo',filter:only(s),layout:{'symbol-placement':'line','symbol-spacing':260,'icon-rotation-alignment':'map','icon-keep-upright':true,'icon-padding':6}});drawTopo();
+ for(const id of['slopes-edge','slopes'])map.addLayer({id,type:'line',source:'slopes',filter:['==',['geometry-type'],'LineString'],layout:{'line-cap':'round','line-join':'round'}});
+ map.addLayer({id:'slopes-label',type:'symbol',source:'slopes',filter:['==',['geometry-type'],'Point'],layout:{'icon-allow-overlap':true}});
  const warn=['match',['get','k'],'hit','#ff4a3d','#ffb52e']; // trees in the way of a shot: a glow, the crown and its edge
  map.addLayer({id:'trees-glow',type:'line',source:'trees',paint:{'line-color':warn,'line-width':16,'line-blur':12,'line-opacity':.85}});
  map.addLayer({id:'trees-fill',type:'fill',source:'trees',paint:{'fill-color':warn,'fill-opacity':.42}});
