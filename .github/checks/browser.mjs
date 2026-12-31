@@ -101,6 +101,8 @@ async function visit(size,label){
   await page.goto(`${base}#jackson-park-golf-course-hole-5`,READY);
   await until('the red outline and warning about trees in the way of a shot',()=>golfApp.at().key==='jackson-park-golf-course/0/5'&&document.querySelector('.yds.bad .brief')&&/in the way/.test(document.getElementById('shots').textContent));
   if(!await page.evaluate(()=>[...document.querySelectorAll('.yds')].every(e=>e.querySelector('.brief .num').textContent===/(\d+) yards/.exec(e.getAttribute('aria-label'))[1])))throw Error(`${label}: a small shot card does not show the actual distance`);
+  const off=await page.evaluate(()=>[...document.querySelectorAll('.yds')].map(e=>{const s=e.getAttribute('aria-label'),m=/(\d+) yds (over stock|under stock|past your)/.exec(s);return{s,want:m?(m[2]==='under stock'?'\u2212':'+')+m[1]:/Stock \d+ yds/.test(s)?'':'a stock distance',shown:e.querySelector('.over')?.textContent||''}}).filter(c=>c.want!==c.shown));
+  if(off.length)throw Error(`${label}: a shot card does not show how far the shot is from the club's stock distance: ${JSON.stringify(off)}`);
   await page.$eval('.yds.bad',b=>b.click());
   await until('the scorecard a pressed shot card opens into',()=>/ ft trees? in the way$/.test(document.querySelector('.yds.open .strip.hit')?.textContent)&&document.querySelectorAll('.yds.open').length===1);
   // Bent a little more at a time, the drive comes to pass just over a tree.

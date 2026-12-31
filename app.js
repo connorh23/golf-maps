@@ -282,6 +282,8 @@ function choose(d,up){
 // Yards that a shot plays past the longest club, or 0 when that club gets there. A few yards over are let go, since distances are only what the player usually hits.
 const SPARE=10;
 const pastBag=k=>{const over=k&&tiers.clubs&&k.c===inBag()[0]?k.plays-k.c.yds:0;return over>SPARE?over:0};
+// How a shot compares with its club's stock distance: yards over it, or under it as a negative number. It counts what the shot plays like, as the choice of club does.
+const offStock=k=>k&&tiers.clubs?k.plays-k.c.yds:0;
 const upTo=(a,b)=>{const u=heightAt(b)-heightAt(a);return u===u?Math.round(u)||0:null}; // feet, or null before the heights have loaded
 // Ground height in feet at a point, averaged over 3 m, once this course's height grid has loaded.
 let ground=null;
@@ -392,16 +394,16 @@ function fillCard(m){
  if(m.open){
   const bend=curve&&strip('curve',curve);if(bend)bend.insertAdjacentHTML('afterbegin',CURVE);
   e.replaceChildren(...[span('head',club||'Shot'),span('cells',cell('Yards',`${l.d}`),...(l.up===null?[]:[cell([l.up<0?'Down':'Up',span('wide','hill')],`${Math.abs(l.up)} ft`)]),...(like?[cell('Plays like',`${l.plays}`,'like')]:[])),
-   bend,l.past&&strip('close',l.past),l.warn&&strip(l.hit?'hit':'close',l.warn[0].toUpperCase()+l.warn.slice(1))].filter(Boolean));
- }else e.replaceChildren(span('brief',...(club?[club]:[]),span('num',club?`${l.d}`:`${l.d} yds`),...(l.past?[span('over',`+${l.over}`)]:[]),...(curve?[span('bent')]:[])));
+   bend,l.past&&strip('close',l.past),l.stock&&strip('stock',l.stock),l.warn&&strip(l.hit?'hit':'close',l.warn[0].toUpperCase()+l.warn.slice(1))].filter(Boolean));
+ }else e.replaceChildren(span('brief',...(club?[club]:[]),span('num',club?`${l.d}`:`${l.d} yds`),...(l.off?[span(l.past?'over':'over calm',`${l.off>0?'+':'\u2212'}${Math.abs(l.off)}`)]:[]),...(curve?[span('bent')]:[])));
  e.classList.toggle('open',m.open);e.classList.toggle('bad',l.hit);e.classList.toggle('near',!!(l.warn||l.past)&&!l.hit);
  e.setAttribute('aria-expanded',m.open);
- e.setAttribute('aria-label',[club||'Shot',`${l.d} yards`,like&&`plays like ${l.plays}`,l.past,curve,l.warn].filter(Boolean).join(', '));
+ e.setAttribute('aria-label',[club||'Shot',`${l.d} yards`,like&&`plays like ${l.plays}`,l.past||l.stock,curve,l.warn].filter(Boolean).join(', '));
 }
 function measure(){
- const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,tiers.clubs&&l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level',l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd'),l.t.aim?.name&&'aim at '+l.t.aim.name,l.past,l.warn].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
+ const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,tiers.clubs&&l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level',l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd'),l.t.aim?.name&&'aim at '+l.t.aim.name,l.past||l.off&&l.stock,l.warn].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
  const from=starts();plan.pts.forEach((t,i)=>followAim(t,from[i]));const legs=plan.pts.map((t,i)=>({t,a:from[i],b:t.at,d:Math.round(yards(from[i],t.at)),up:upTo(from[i],t.at)}));
- for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d;l.over=pastBag(k);l.past=l.over?`${l.over} yds past your ${l.club}`:''}
+ for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d;l.off=offStock(k);l.past=pastBag(k)?`${l.off} yds past your ${l.club}`:'';l.stock=k&&tiers.clubs&&!l.past?l.off?`${Math.abs(l.off)} yds ${l.off>0?'over':'under'} stock ${k.c.yds}`:`Stock ${k.c.yds} yds`:''}
  drawTrees(legs);drawShots(legs);
  while(tags.length>legs.length)tags.pop().remove();
  while(tags.length<legs.length)tags.push(newCard(tags.length).setLngLat(legs[0].a).addTo(map));
@@ -639,7 +641,7 @@ function placeTags(){
  const blocks=[]; // [left, top, right, bottom, how bad it is to cover]
  for(const e of document.querySelectorAll('#menu,#tools,#bar,#card,.maplibregl-ctrl-group,.maplibregl-ctrl-attrib')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,300])}
  for(const e of box.querySelectorAll('.arc-tag,.hole,.bend-tag,.bend.on i,.aim-name')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,e.classList.contains('hole')?25:130])}
- for(const p of pts)blocks.push([p.x-15,p.y-15,p.x+15,p.y+15,80]);
+ for(const p of pts)blocks.push([p.x-15,p.y-15,p.x+15,p.y+15,120]);
  // Moves a card out from under the buttons and back from the edges, by up to its own height and half its width.
  const top=[],low=[];for(const[q,l]of[['#menu',top],['#layers',top],['#bar',low],['.maplibregl-ctrl-group',low],['.maplibregl-ctrl-attrib',low]]){const r=document.querySelector(q)?.getBoundingClientRect();if(r?.width)l.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top])}
  const clear=(x,y,w,h)=>{
