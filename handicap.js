@@ -51,7 +51,7 @@ const official=()=>{try{return[...(localStorage.getItem('handicap')||'').matchAl
 // 'full' when there is no more room, or false when this browser stores nothing.
 const keep=l=>{const text=l.map(o=>[time(o.day),Math.round(o.value*10)]).sort((a,b)=>a[0]-b[0]).map(([t,v])=>t.toString(36)+':'+v.toString(36)).join();if(text.length>ROOM)return'full';try{localStorage.setItem('handicap',text);return true}catch{return false}};
 
-const scoreOf=r=>{const s=golfRounds.result(r);return s.typed||s.played===r.holes.length?s.score:null};
+const scoreOf=r=>{if(r.done===false)return null;const s=golfRounds.result(r);return s.typed||s.played===r.holes.length?s.score:null};
 const on=()=>tiers.on.estimate;
 // What the button in My rounds shows: the newest official number, or else the estimate.
 function brief(rounds){const o=official().at(-1);if(o)return[say(o.value),'official'];const v=on()?work(rounds,scoreOf).value:null;return v===null?null:[say(v),'estimate']}

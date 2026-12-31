@@ -119,10 +119,11 @@ async function list(){
  if(me!==trip)return;
  all.sort((a,b)=>b.played.localeCompare(a.played)||b.at-a.at);
  const row=r=>{const s=result(r),bad=r.holes.filter(wrong),n=r.holes.length,to=toPar(s.to);
-  return el('li',{},el('button',{type:'button',onclick:()=>card(r)},el('span',{},el('b',{textContent:r.name}),el('small',{textContent:[day(r.played),r.tee&&r.tee.name+' tees',s.typed||s.played===n?`${n} holes`:s.played?`${s.played} of ${n} holes scored`:'no scores yet',s.allPutts&&`${s.putts} putts`,bad.length&&`check hole ${bad.map(h=>h.n).join(', ')}`].filter(Boolean).join(', ')})),
+  return el('li',{},el('button',{type:'button',onclick:()=>card(r)},el('span',{},el('b',{textContent:r.name}),el('small',{textContent:[day(r.played),r.done===false&&'being played',r.tee&&r.tee.name+' tees',s.typed||s.played===n?`${n} holes`:s.played?`${s.played} of ${n} holes scored`:'no scores yet',s.allPutts&&`${s.putts} putts`,bad.length&&`check hole ${bad.map(h=>h.n).join(', ')}`].filter(Boolean).join(', ')})),
    el('span',{className:'total'},el('b',{className:'num',textContent:s.any?s.score:'\u2013'}),el('small',{textContent:to}))))};
  const brief=golfHandicap.brief(all),handicap=el('button',{type:'button',className:'handicap-row',onclick:()=>golfHandicap.open()},el('span',{},el('b',{textContent:'Handicap'}),el('small',{textContent:brief?tiers.on.estimate&&brief[1]==='estimate'?'Estimated, not official':'Official':tiers.on.estimate?'Your official number, and an estimate from your rounds':'Your official number over time'})),el('b',{className:'num',textContent:brief?brief[0]:''}));
- show('My rounds',[handicap,all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft kept-in',textContent:sync.say()})],
+ const going=all.find(r=>r.done===false),start=going?button(`Continue at ${going.name}`,()=>{box.close();golfLive.resume(going)},'main across'):button('Start a round',()=>{if(tiers.roundsFull(all.length))box.close();else add(null,'',true)},'across');
+ show('My rounds',[start,handicap,all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft kept-in',textContent:sync.say()})],
   [button('Close',()=>box.close()),button('Add a past round',()=>{if(tiers.roundsFull(all.length))box.close();else add()},'main')]);box.dataset.at='list';
 }
 addEventListener('rounds-synced',()=>{const e=box.querySelector('.kept-in');if(e)e.textContent=sync.say()});
@@ -132,14 +133,16 @@ const field=(name,input)=>el('label',{},el('span',{textContent:name}),input);
 const choice=(input,items,value)=>{input.replaceChildren(...items.map(([value,textContent])=>el('option',{value,textContent})));input.value=value;if(input.selectedIndex<0)input.selectedIndex=0};
 let quick=false; // the last round added had only a total
 const OTHER='other';
-function add(kept,note){ // kept: what stays filled in for the next of several rounds
+function add(kept,note,live){ // live: a round that starts now. kept: what stays filled in for the next of several rounds
  const course=el('select'),date=el('input',{type:'date',max:today(),min:'1950-01-01',value:kept?.date||today(),required:true}),first=el('select'),then=el('select'),tee=el('select'),now=app.at();
  const name=el('input',{type:'text',maxLength:60,autocomplete:'off',value:kept?.name||''}),par=el('input',{type:'text',inputMode:'numeric',maxLength:2,autocomplete:'off'}),total=el('input',{type:'text',inputMode:'numeric',maxLength:3,autocomplete:'off'}),known=el('datalist',{id:'rounds-known'});name.setAttribute('list','rounds-known');
  const teeRow=field('Tees',tee),thenRow=field('Then',then),nameRow=field('Name',name),parRow=field('Par',par),totalRow=field('Total',total),ratings=ratingRows();let c=null,all=[],turn=0,before=[];
  const way=el('div',{className:'seg'},...[[false,'Hole by hole'],[true,'Just the total']].map(([v,textContent])=>el('button',{type:'button',textContent,onclick:()=>{quick=v;drawWay()}})));way.setAttribute('role','group');way.setAttribute('aria-label','How to enter the score');
  const more=button('Save, add more',()=>make(true)),go=button('',()=>make(false),'main'),other=()=>course.value===OTHER;
- const drawWay=()=>{[...way.children].forEach((b,i)=>b.setAttribute('aria-pressed',quick===!!i));totalRow.hidden=more.hidden=!quick;parRow.hidden=!quick||!other();go.textContent=quick?'Save':'Fill in the scorecard'};
- const courses=app.list();choice(course,[...courses.map(c=>[c.id,c.name]),[OTHER,'A course that isn\u2019t listed']],kept?.course||(courses.some(c=>c.id===now?.id)?now.id:courses[0].id));
+ const practice=el('input',{type:'checkbox'}),practiceRow=el('label',{className:'tick'},practice,el('span',{},'Practice round',el('small',{textContent:'Keeps slopes and heights on. The Rules of Golf don\u2019t allow them in a real round.'})));
+ if(live)quick=false;
+ const drawWay=()=>{[...way.children].forEach((b,i)=>b.setAttribute('aria-pressed',quick===!!i));totalRow.hidden=more.hidden=!quick;parRow.hidden=!quick||!other();go.textContent=live?'Start':quick?'Save':'Fill in the scorecard'};
+ const courses=app.list();choice(course,[...courses.map(c=>[c.id,c.name]),...(live?[]:[[OTHER,'A course that isn\u2019t listed']])],kept?.course||(courses.some(c=>c.id===now?.id)?now.id:courses[0].id));
  const count=()=>+first.value,oneSet=()=>{const p=all[first.value],q=!thenRow.hidden&&then.value!==''?all[then.value]:null;return p&&(!q||q.k===p.k)};
  const theTee=()=>{const p=all[first.value];return p&&c&&teesOf(c,p.k).find(t=>t.id===tee.value)};
  const drawRating=r=>ratings.draw(oneSet()?theTee():null,r);
@@ -165,8 +168,9 @@ function add(kept,note){ // kept: what stays filled in for the next of several r
   const sum=+total.value,low=holes.length*2,high=holes.length*MAX.score;if(quick&&!(Number.isInteger(sum)&&sum>=low&&sum<=high))return no(`Type the total score, ${low} to ${high}.`,total);
   const p=+par.value,parOk=Number.isInteger(p)&&p>=holes.length*3&&p<=holes.length*5;if(quick&&other()&&par.value.trim()&&!parOk)return no(`Par for ${holes.length} holes is ${holes.length*3} to ${holes.length*5}.`,par);
   const rating=ratings.get();if(rating===undefined)return no('The course rating is a number like 72.4, and the slope is 55 to 155. Leave both empty if you don\u2019t have them.',ratings.rows[1].querySelector('[aria-invalid=true],input'));
-  const r={v:1,id:crypto.randomUUID(),course:c?.id||null,name:c?.name||called,played:date.value,tee:teeUsed,mode:'past',done:true,at:Date.now(),total:quick?sum:null,par:quick&&other()&&parOk?p:null,rating,
+  const r={v:1,id:crypto.randomUUID(),course:c?.id||null,name:c?.name||called,played:date.value,tee:teeUsed,mode:live?'manual':'past',done:!live,...(live&&practice.checked?{practice:true}:{}),at:Date.now(),total:quick?sum:null,par:quick&&other()&&parOk?p:null,rating,
    holes:holes.map(h=>({...h,score:null,putts:null,pen:0,shots:[],at:0}))};
+  if(live){await save(r);if(failed)return;box.close();golfLive.start(r);return}
   if(!quick){card(r,'',true);save(r);return}
   const stay={course:course.value,date:date.value,first:first.value,then:then.value,tee:tee.value,name:called,par:par.value,rating};go.disabled=more.disabled=true;await save(r);if(failed)return go.disabled=more.disabled=false;
   if(!another)return list();
@@ -174,7 +178,8 @@ function add(kept,note){ // kept: what stays filled in for the next of several r
   add(stay,`Saved ${r.total} at ${r.name}, ${day(r.played)}.`);
  }
  total.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();make(true)}};
- show('Add a past round',[way,el('div',{className:'rounds-form'},field('Course',course),nameRow,known,field('Date',date),field('Holes',first),thenRow,teeRow,totalRow,parRow,...ratings.rows)],[button('Back',list),more,go]);
+ const dateRow=field('Date',date);if(live)way.hidden=dateRow.hidden=true;
+ show(live?'Start a round':'Add a past round',[way,el('div',{className:'rounds-form'},field('Course',course),nameRow,known,dateRow,field('Holes',first),thenRow,teeRow,totalRow,parRow,...ratings.rows),...(live?[practiceRow,el('p',{className:'soft',textContent:'Your location is only read when you press a button for it. The places of your shots are kept with the round.'})]:[])],[button('Back',list),more,go]);
  const fresh=!!kept;load();if(note){tell(note)}if(fresh)date.focus();
  mineHere().then(l=>{before=l.filter(r=>!r.course).sort((a,b)=>b.at-a.at);known.replaceChildren(...[...new Set(before.map(r=>r.name))].map(value=>el('option',{value})))},()=>{});
 }
@@ -226,7 +231,7 @@ function card(r,note,fresh){
  const ratings=ratingRows(()=>{const v=ratings.get();if(v!==undefined){r.rating=v;save(r)}});ratings.draw(null,r.rating||null);
  const table=el('table',{},el('thead',{},el('tr',{},...[r.course?'Shots':'Hole','Score','','Putts','Pen.'].map(t=>el(t?'th':'td',{textContent:t,...(t?{scope:'col'}:{})})))),body);
  show(r.name,[el('div',{className:'rounds-form two'},field('Date',date),teeRow,totalRow,parRow,...ratings.rows),totalSay,all,holes],[
-  button('Delete',async()=>{try{await writing;shown=false;await store.remove(r.id);await sync.removed(r.id)}catch(e){console.warn(e);tell('The round could not be deleted.');return}await list();tell('Round deleted.',{text:'Undo',run:async()=>{await save(r);list()}})},'danger'),button('Done',list,'main')]);
+  button('Delete',async()=>{try{await writing;shown=false;if(golfLive.is(r)||r.done===false)golfLive.stop();await store.remove(r.id);await sync.removed(r.id)}catch(e){console.warn(e);tell('The round could not be deleted.');return}await list();tell('Round deleted.',{text:'Undo',run:async()=>{await save(r);list()}})},'danger'),...(r.done===false?[button('Map',()=>{box.close();golfLive.resume(r)}),button('Finish round',()=>golfLive.finish(r),'main')]:[button('Done',list,'main')])]);
  holes.append(...(r.course?[el('p',{className:'soft',textContent:'Press a hole number to put its shots on the map.'})]:[]),table,warn);draw();box.dataset.at=r.id;if(note)tell(note);if(fresh)boxes.score[0].focus();
  if(!r.course)return;
  const me=trip,oneSet=r.holes.every(h=>h.k===r.holes[0].k);app.load(r.course).then(c=>{ // the tees can only be changed while the course's file is there

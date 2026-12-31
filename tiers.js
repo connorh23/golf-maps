@@ -204,7 +204,7 @@ function askToKeep(){
 async function wipe(){
  leaving=true;accountSync.clear();if(!trying&&window.caches){localStorage.removeItem('offline');await Promise.all(['dogleg-app','dogleg-courses'].map(n=>caches.delete(n))).catch(()=>{})}
  if(!trying)await new Promise(r=>{const d=indexedDB.deleteDatabase('dogleg-rounds');d.onsuccess=d.onerror=d.onblocked=r;setTimeout(r,2000)});
- for(const k of['rounds','roundsHere','roundsAt','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
+ for(const k of['rounds','playing','roundsHere','roundsAt','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
 }
 
 const TIER_NAMES={guest:'Guest',free:'Free',pro:'Pro'};

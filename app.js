@@ -30,7 +30,7 @@ let logging=null; // the shots of a round on the map: see leaveLog
 // Camera that shows every point with the map turned to `bearing`.
 function frame(points,bearing,most=19){
  const box=map.getContainer(),W=box.clientWidth,H=box.clientHeight;
- const tall=W<H,pad={t:tall||!hole?66:44,b:course?(logging?Math.max(236,$('dock').offsetHeight):$('dock').offsetHeight)+(W<=1100?34:26):30,x:Math.min(54,W*.12)}; // clear of the buttons on top and the hole bar
+ const tall=W<H,pad={t:tall||!hole?66:44,b:course?(logging?Math.max(logging.room,$('dock').offsetHeight):$('dock').offsetHeight)+(W<=1100?34:26):30,x:Math.min(54,W*.12)}; // clear of the buttons on top and the hole bar
  const a=-bearing*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
  const p=points.map(q=>{const m=maplibregl.MercatorCoordinate.fromLngLat(q);return[m.x*c-m.y*s,m.x*s+m.y*c]});
  const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);
@@ -286,10 +286,11 @@ const upTo=(a,b)=>{const u=heightAt(b)-heightAt(a);return u===u?Math.round(u)||0
 // Ground height in feet at a point, averaged over 3 m, once this course's height grid has loaded.
 let ground=null;
 // Without Pro, only a course's sample holes have terrain, from files that hold just the ground around them.
+let quiet=false; // a round is being played: the Rules of Golf don't allow measuring slopes and heights then, so they are off. See golfApp.quiet
 const terrainAt=(h=hole,c=course)=>tiers.terrain||!!c?.sample&&(!h||c.sets[0].holes.includes(h)&&c.sample.includes(h.n));
 const sceneOf=c=>tiers.terrain?c.id:c.id+'-sample';
 function heightAt(p){
- if(!terrainAt())return NaN;
+ if(quiet||!terrainAt())return NaN;
  const s=ground?.id===course?.id&&ground.s;if(!s)return NaN;
  const x=Math.round((p[0]-s.w)*s.kx-.5),y=Math.round((s.n-p[1])*s.ky-.5);if(x<1||y<1||x>s.W-2||y>s.H-2)return NaN;
  let t=0;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)t+=s.z[(y+j)*s.W+x+i];return(t/9+s.base)/.3048006096;
@@ -670,7 +671,7 @@ map.on('move',placeTags);
 // spacing it fits, and how strongly it is drawn depends only on how far apart that spacing is on screen. So as you zoom in, finer
 // lines fade in between the ones already there, and those slowly gain weight. No line changes place or vanishes.
 const RANKS=[50,10,2,1,.5,.25],FIRST_LINE='edge-topo-0.25';
-const topo={on:true,tilted:false,density:'medium',strength:25,color:'#ffffff'},topoOn=()=>(tilt.active()?topo.tilted:topo.on)&&(!course||terrainAt());
+const topo={on:true,tilted:false,density:'medium',strength:25,color:'#ffffff'},topoOn=()=>!quiet&&(tilt.active()?topo.tilted:topo.on)&&(!course||terrainAt());
 const APART={low:27,medium:17,high:11}; // pixels between lines, on typical ground for the hole, when a spacing has fully faded in
 const START_AT=.5; // the share of that distance at which it starts to show
 const COLORS={'#ffffff':'White','#f0b83c':'Sand','#de7348':'Orange','#d42f43':'Red','#3fbf7f':'Green','#bfcdf2':'Sky','#06231a':'Black'};
@@ -754,7 +755,7 @@ map.on('zoom',e=>{if(!zoomTimer&&map.getSource('topo'))zoomTimer=setTimeout(()=>
 const setTopo=t=>{Object.assign(topo,t);try{localStorage.setItem('contours',JSON.stringify({...topo,v:2}))}catch{}drawTopo();drawDense()};
 // Slope lines on the greens: small arrows that point downhill, longer where the ground is steeper. They use the color, strength and density of the contour lines and show from the zoom
 // where the scale reads 30 ft. The slope at a spot is that of the plane that best fits the height grid within 4 m on the same green, which evens out the grid's centimetre or two of noise.
-const slopes={on:true},slopesOn=()=>slopes.on&&!!hole&&terrainAt();
+const slopes={on:true},slopesOn=()=>!quiet&&slopes.on&&!!hole&&terrainAt();
 const readSlopes=()=>{try{slopes.on=localStorage.getItem('slopes')!=='off'}catch{}};readSlopes();
 const SLOPES_FROM=50; // feet across 100 pixels, where the scale goes from 50 ft to 30 ft
 const GAP={low:32,medium:21,high:14},FLAT=.5; // least pixels between arrows, and the percent under which a spot counts as flat
@@ -907,7 +908,7 @@ function useLines(h){
  mixed=before.length>0;map.getSource('topo').setData(mixed?{type:'FeatureCollection',features:[...before,...lines.features]}:lines);
 }
 // Outlines are switched separately for the photo, the rendering (which shows the same shapes itself, so they start off) and the elevation colors.
-const outlined={course:true,photo:false,art:false,elev:false},artOn=()=>art&&terrainAt(),elevOn=()=>elev.on&&terrainAt(),surface=()=>!hole?'course':elevOn()?'elev':artOn()?'art':'photo';
+const outlined={course:true,photo:false,art:false,elev:false},artOn=()=>!quiet&&art&&terrainAt(),elevOn=()=>!quiet&&elev.on&&terrainAt(),surface=()=>!hole?'course':elevOn()?'elev':artOn()?'art':'photo';
 const SHAPES={fairway:['#b4e8be',1.6,.07],tee:['#bfcdf2',1.5,.2],bunker:['#f0b83c',1.4,.2],green:['#3fbf7f',2.2,.16]}; // line color, line width, fill strength
 function drawOutlines(){
  const on=outlined[surface()];$('lines').setAttribute('aria-pressed',on);
@@ -1134,7 +1135,7 @@ function drawHoles(){
 // The area that takes a press around each hole number is 44 pixels wide, or less where numbers sit closer than that, so none covers another.
 function spaceHoles(){const at=marks.map(m=>map.project(m.getLngLat()));marks.forEach((m,i)=>{let d=60;at.forEach((q,j)=>{if(j!==i)d=Math.min(d,Math.hypot(q.x-at[i].x,q.y-at[i].y))});m.getElement().style.setProperty('--spare',Math.max(0,Math.min(8,(d-28)/2))+'px')})}
 map.on('moveend',spaceHoles);
-// While the shots of a round are on the map (shots.js), the plan steps aside: logging is {key,click,left}. Going to any other hole ends it.
+// While the shots of a round are on the map (shots.js), the plan steps aside: logging is {key,click,left,room}. Going to any other hole ends it.
 function leaveLog(){if(!logging||hole&&planKey()===logging.key)return;const l=logging;stopLog();l.left()}
 function stopLog(){logging=null;document.body.classList.remove('logging')}
 function pick(h,quiet,replace){ // replace: the address changes without a new step for the Back button
@@ -1202,12 +1203,14 @@ window.golfApp={
   list:()=>courses.filter(c=>c.holes),load:async id=>{const c=courses.find(c=>c.id===id);if(!c)throw Error(`No course ${id}`);return loadCourse(c)},
   at:()=>course&&{id:course.id,set:sub},tee:(c,k)=>teeOf(c,k)?.id},
  map,yards,
+ quiet(on){if(on===quiet)return;if(on&&tilt.active())$('tilt').click();quiet=on;document.body.classList.toggle('quiet',on);if(!course)return;if(plan)measure();if(on){clearArt();clearElev()}drawBar();drawTopo();drawArt();drawSlopes()},
+ saveForRound:id=>{if(offlineOn&&!savedOffline().includes(id)&&!savingCourse&&course?.id===id)saveOffline(true)},
  log:{ // what shots.js needs
-  async start(key,{click,left}){
-   const[id,s,n]=key.split('/');logging={key,click,left};document.body.classList.add('logging');
+  async start(key,{click,left,room=236}){ // room: how high the panel gets, in pixels
+   const[id,s,n]=key.split('/');logging={key,click,left,room};document.body.classList.add('logging');
    if(hole&&planKey()===key){drawPlan();sheet(false);fitHole(hole)}else await go(id,+s,n,true)},
   stop(){stopLog();if(hole){drawPlan();fitHole(hole)}},
-  onGreen:p=>onGreen(p),plan:()=>{const p=savedAt(hole);return p&&{tee:p.tee,pts:targetsOf(p).map(t=>t.at)}},
+  onGreen:p=>onGreen(p),green:()=>greenRings()?.[0],plan:()=>{const p=savedAt(hole);return p&&{tee:p.tee,pts:targetsOf(p).map(t=>t.at)}},
   clubs:()=>tiers.clubs?inBag().map(c=>c.club):[...NAMES],
   lie:p=>{if(!features.length)return null;for(const k of['green','bunker','tee','fairway'])if(features.some(f=>f.properties.k===k&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(r=>inside(p,r))))return k;return'rough'}},
  sceneName:id=>sceneOf(courses.find(c=>c.id===id)),
@@ -1258,7 +1261,13 @@ let roundsFiles=null;
 const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
 function loadRounds(){
  const js=src=>load(el('script',{src}));
- return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js')]).catch(e=>{roundsFiles=null;throw e});
+ return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js'),js('live.js')]).catch(e=>{roundsFiles=null;throw e});
+}
+// A round that was being played goes on after a reload.
+function backToRound(){
+ if(!tiers.on.rounds)return;let p;try{p=JSON.parse(localStorage.getItem('playing'))}catch{}
+ const d=new Date();if(!p||p.day!==[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-'))return;
+ if(p.open)loadRounds().then(()=>golfLive.back(),()=>oops('Your round did not open. Check your connection.',backToRound));else golfApp.quiet(!!p.quiet);
 }
 async function openRounds(){
  drawer(false);
@@ -1272,10 +1281,10 @@ const offlineOn=tiers.on.rounds&&!tiers.trying&&'serviceWorker'in navigator&&'ca
 const loadOffline=()=>offlineFile??=load(el('script',{src:'offline.js'})).catch(e=>{offlineFile=null;throw e});
 const savedOffline=()=>{try{return Object.keys(JSON.parse(localStorage.getItem('offline'))||{})}catch{return[]}};
 function drawOffline(){const b=$('offline');b.hidden=!offlineOn||!course;if(b.hidden)return;b.disabled=!!savingCourse;b.textContent=savingCourse?savingCourse===course.id?'Saving this course\u2026':'Saving another course\u2026':savedOffline().includes(course.id)?'Saved to open without a signal. Remove':'Save to open without a signal'}
-async function saveOffline(){
+async function saveOffline(quietly){ // quietly: a round starts there, and nobody asked for it
  const c=course;if(savingCourse||!c)return;savingCourse=c.id;drawOffline();
- try{await loadOffline();if(golfOffline.saved(c.id))await golfOffline.remove(c.id);else{await golfOffline.save(c.id,(n,of)=>{if(course===c)$('offline').textContent=`Saving, ${Math.round(n/of*100)}%`});tiers.say(`${c.name} now opens without a signal on this device.`)}}
- catch(e){console.warn('The course was not saved.',e);oops(e?.name==='QuotaExceededError'?'There is not enough room on this device to save this course.':'This course was not saved. Check your connection.',saveOffline)}
+ try{await loadOffline();if(golfOffline.saved(c.id))await golfOffline.remove(c.id);else{await golfOffline.save(c.id,(n,of)=>{if(course===c)$('offline').textContent=`Saving, ${Math.round(n/of*100)}%`});if(quietly!==true)tiers.say(`${c.name} now opens without a signal on this device.`)}}
+ catch(e){console.warn('The course was not saved.',e);if(quietly!==true)oops(e?.name==='QuotaExceededError'?'There is not enough room on this device to save this course.':'This course was not saved. Check your connection.',saveOffline)}
  savingCourse='';drawOffline();
 }
 $('offline').onclick=saveOffline;
@@ -1410,6 +1419,6 @@ map.on('load',async()=>{
  map.addLayer({id:'ends-edge',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':'#06231a','line-width':5.5,'line-opacity':.8}});map.addLayer({id:'ends',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':AIM,'line-width':2}});
  map.addLayer({id:'shots-edge',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#06231a','line-width':6,'line-opacity':.55}});map.addLayer({id:'shots',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#fff','line-width':3}});
  setTimeout(()=>document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show'),innerWidth<=760?0:6000); // credits fold into the i button
- status('');drawLocks();readDrafts();route();addEventListener('hashchange',route);started();
+ status('');drawLocks();readDrafts();route();addEventListener('hashchange',route);started();backToRound();
 });
 }

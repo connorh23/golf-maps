@@ -15,9 +15,9 @@ async function open(round,index){
  try{c=await app.rounds.load(r.course)}catch{if(me===trip)golfRounds.card(r,'This hole did not open. Check your connection.');return}
  if(me!==trip)return;
  hole=c.sets[h.k]?.holes.find(x=>x.n===h.n);if(!hole){golfRounds.card(r,`Hole ${h.n} is no longer on the map.`);return}
- i=index;past=[];sel=h.shots.length-1;
+ i=index;past=[];sel=h.shots.length-1;const live=r.done===false;if(live)golfLive.moved(r,i);
  const row=c.tees?.[h.k]?.holes[h.n]?.[r.tee?c.tees[h.k].tees.findIndex(t=>t.id===r.tee.id):-1];tee=row?[row[1],row[2]]:hole.line[0];
- await app.log.start(`${c.id}/${h.k}/${h.n}`,{click,left:close});if(me!==trip)return;
+ await app.log.start(`${c.id}/${h.k}/${h.n}`,{click,left:()=>{const x=r;close();if(live)golfLive.left(x)},room:live?300:236});if(me!==trip)return;
  if(!map.getSource('log')){
   map.addSource('log',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
   map.addLayer({id:'log-edge',type:'line',source:'log',layout:{'line-cap':'round'},paint:{'line-color':'#06231a','line-width':6,'line-opacity':.65}});
@@ -29,7 +29,8 @@ async function open(round,index){
 function clear(){for(const m of[...marks,...tags])m.remove();marks=[];tags=[];map.getSource('log')?.setData({type:'FeatureCollection',features:[]})}
 function close(){trip++;clear();panel?.remove();panel=null}
 // The round was changed on another device while it is on the map. Says whether it is this one.
-function refresh(ids){if(!panel||!ids.includes(r.id))return false;past=[];sel=Math.min(sel,H().shots.length-1);draw();say('This round was changed on another device.');return true}
+// own: only the texts of live.js changed.
+function refresh(ids,own){if(!panel||!ids.includes(r.id))return false;if(own){draw();return true}past=[];sel=Math.min(sel,H().shots.length-1);draw();say('This round was changed on another device.');return true}
 function leave(note){close();app.log.stop();golfRounds.card(r,note)}
 
 // Every change goes through here, so that Undo can take it back.
@@ -37,7 +38,7 @@ function edit(change){
  const h=H(),was=copy(h);change(h);
  if(h.shots.length&&h.score==null)h.auto=true;else if(!h.shots.length&&h.auto){h.auto=false;h.score=null}
  golfRounds.tally(h);if(copy(h)===was)return;
- past.push(was);h.at=Date.now();sel=Math.min(sel,h.shots.length-1);golfRounds.save(r);draw();
+ if(r.done===false)golfLive.edited();past.push(was);h.at=Date.now();sel=Math.min(sel,h.shots.length-1);golfRounds.save(r);draw();
 }
 function undo(){const h=H();if(!past.length)return;[h.shots,h.end,h.score,h.putts,h.pen,h.auto]=JSON.parse(past.pop());h.at=Date.now();sel=h.shots.length-1;golfRounds.save(r);draw()}
 const shotAt=p=>({at:round6(p),club:null,lie:app.log.lie(p),own:false,src:'tap'});
@@ -50,6 +51,16 @@ function click(p){
  edit(h=>{
   if(!h.shots.length){h.shots.push({...shotAt(app.yards(p,tee)<20?p:tee),lie:'tee'});sel=0;if(app.yards(p,tee)<20)return}
   if(green){h.end=round6(p);sel=h.shots.length-1}else{h.shots.splice(sel+1,0,shotAt(p));sel++}
+ });
+}
+// A shot marked at the ball, from live.js. The first one is the tee shot, or when it is far from the tee, the tee shot is put in before it. On the green it ends the last shot. Returns what stopped it, if anything.
+function mark(p,more){
+ const h=H(),last=h.shots.at(-1),green=app.log.onGreen(p),s=()=>({...shotAt(p),...more});
+ if(h.shots.length>=MOST&&!green)return`A hole can have up to ${MOST} shots.`;
+ if(!green&&last&&app.yards(last.at,p)<6&&more.t-(last.t||0)<120)return'That shot is already marked.';
+ edit(h=>{
+  if(!h.shots.length){if(!green&&app.yards(p,tee)<60){h.shots.push({...s(),lie:'tee'});sel=0;return}h.shots.push({...shotAt(tee),lie:'tee'})}
+  if(green)h.end=round6(p);else h.shots.push(s());sel=h.shots.length-1;
  });
 }
 const say=t=>{const e=panel?.querySelector('.log-say');if(e)e.textContent=t};
@@ -75,7 +86,7 @@ function draw(){
  const step=(name,key,empty)=>{const v=h[key],b=(t,d,off)=>{const b=el('button',{type:'button',className:'btn',textContent:t,disabled:off,onclick:()=>edit(h=>{h[key]=h[key]==null?(d>0?empty:0):Math.max(0,Math.min(MAX[key],h[key]+d))})});b.setAttribute('aria-label',`${name}: one ${d>0?'more':'less'}`);return b};
   return el('div',{className:'step'},el('span',{textContent:name}),b('\u2212',-1,v===0),el('b',{className:'num',textContent:v??'\u2013'}),b('+',1,v===MAX[key]))};
  const names=app.log.clubs();if(s?.club&&!names.includes(s.club))names.push(s.club);
- const known=h.shots.length+(h.putts||0)+(h.pen||0),plan=!h.shots.length&&app.log.plan();
+ const known=h.shots.length+(h.putts||0)+(h.pen||0),live=r.done===false,plan=!live&&!h.shots.length&&app.log.plan();
  // What else can be done with the shot: a menu, to keep the panel low
  const doing={earlier:['Move earlier',sel>0,h=>{h.shots.splice(sel-1,0,...h.shots.splice(sel,1));sel--}],later:['Move later',sel<last,h=>{h.shots.splice(sel+1,0,...h.shots.splice(sel,1));sel++}],
   again:['Hit again from here',last+1<MOST,h=>{h.shots.splice(sel+1,0,{...s,at:[...s.at]});sel++}],remove:['Delete shot',true,h=>{h.shots.splice(sel,1);if(!h.shots.length)h.end=null;sel=Math.max(0,sel-1)}]};
@@ -87,13 +98,13 @@ function draw(){
    el('div',{},el('b',{textContent:`Hole ${h.n}`}),el('small',{textContent:[h.par&&`Par ${h.par}`,h.score!=null&&`score ${h.score}`].filter(Boolean).join(', ')})),
    icon('M9 5l7 7-7 7','Next hole',()=>open(r,i+1),i===r.holes.length-1),
    el('button',{type:'button',className:'link',textContent:'Undo',disabled:!past.length,onclick:undo}),el('button',{type:'button',className:'btn main',textContent:'Scorecard',onclick:()=>leave()})),
-  el('p',{className:'log-say',textContent:!h.shots.length?'Press where your tee shot came to rest. It starts from the tees you played.':sel<last?`Press the map to add a shot after shot ${sel+1}.`:!h.end?'Press where each shot came to rest, up to the green.':h.putts==null?'How many putts?':h.score!=null&&!h.auto&&h.score!==known?`The scorecard says ${h.score}. The shots, putts and penalties here make ${known}.`:'Drag a point to move it. Press one to change its club.'}),
+  el('p',{className:'log-say',textContent:live&&golfLive.message||(live&&!h.shots.length?'At the ball, press Mark tee shot. Or press the map where the shot came to rest.':live&&!h.end?'At the ball, press Mark shot, up to the green.':!h.shots.length?'Press where your tee shot came to rest. It starts from the tees you played.':sel<last?`Press the map to add a shot after shot ${sel+1}.`:!h.end?'Press where each shot came to rest, up to the green.':h.putts==null?'How many putts?':h.score!=null&&!h.auto&&h.score!==known?`The scorecard says ${h.score}. The shots, putts and penalties here make ${known}.`:'Drag a point to move it. Press one to change its club.')}),
   ...(plan?[el('button',{type:'button',className:'btn',textContent:'Start from my plan',onclick:()=>edit(h=>{h.shots=[{...shotAt(plan.tee),lie:'tee'},...plan.pts.slice(0,-1).map(shotAt)];h.end=round6(plan.pts.at(-1));sel=0})})]:[]),
   ...(s?[el('div',{className:'log-shots'},...h.shots.map((x,k)=>{const b=el('button',{type:'button',onclick:()=>{sel=k;draw()}},el('b',{textContent:k+1}),` ${x.club||'Club?'}`);b.setAttribute('aria-pressed',k===sel);b.setAttribute('aria-label',`Shot ${k+1}, ${x.club||'no club yet'}, ${yds(k)} yards`);return b})),
    el('div',{className:'log-shot'},pick(`Club for shot ${sel+1}`,[['','Club'],...names.map(n=>[n,n])],s.club,v=>edit(()=>{s.club=v})),pick(`Lie of shot ${sel+1}`,[['','Lie'],...Object.entries(LIES)],s.lie,v=>edit(()=>{s.lie=v;s.own=true})),more)]:[]),
-  el('div',{className:'log-steps'},step('Putts','putts',2),step('Pen.','pen',1)));
+  el('div',{className:'log-steps'},step('Putts','putts',2),step('Pen.','pen',1)),...(live?[golfLive.row(r,i)]:[]));
  if(focus)[...panel.querySelectorAll('[aria-label]')].find(e=>e.getAttribute('aria-label')===focus)?.focus({preventScroll:true});
  panel.querySelector('.log-shots [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
-window.golfShots={refresh,open};
+window.golfShots={refresh,open,mark,shut(){close();app.log.stop()},hole:()=>hole,get index(){return i}};
 }

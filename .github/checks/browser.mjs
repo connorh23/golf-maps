@@ -412,6 +412,41 @@ async function handicap(){
  console.log('\u2713 Handicap');
 }
 // A course saved on the device opens while the site can't be reached, a round can be filled in then, and a new version of the app still arrives.
+// A round of nine holes with a location that the test sets. The page is loaded again in the middle of a hole.
+async function live(){
+ const context=await browser.createBrowserContext();await context.overridePermissions(new URL(base).origin,['geolocation']);
+ const page=await context.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Live: ${e.message}`));
+ const text=()=>page.evaluate(()=>['shotlog','rounds','toast'].map(id=>document.getElementById(id)?.textContent.slice(0,300)).join(' | ')).catch(()=>'');
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:50},...a)}catch{throw Error(`Live: timed out waiting for ${what}. Page: "${await text()}"`)}};
+ const press=async(where,t)=>until(`the button "${t}"`,(w,t)=>{const b=[...document.querySelectorAll(w+' button')].find(b=>(b.getAttribute('aria-label')||b.textContent)===t&&!b.disabled);b?.click();return!!b},where,t);
+ const stand=([longitude,latitude],accuracy=5)=>page.setGeolocation({longitude,latitude,accuracy});
+ const round=()=>page.evaluate(()=>Object.values(JSON.parse(localStorage.getItem('rounds')))[0]);
+ const says=(what,re)=>until(what,re=>new RegExp(re).test(document.querySelector('.log-say')?.textContent),re);
+ const on=n=>until(`hole ${n}`,n=>new RegExp(`Hole ${n}\\b`).test(document.querySelector('#shotlog .log-top b')?.textContent)&&golfShots.hole().n===n&&golfApp.log.onGreen(golfShots.hole().green),n);
+ await page.goto(`${base}?try=pro#druids-glen-hole-1`,READY);await until('the hole',()=>window.golfApp?.at().key==='druids-glen/0/1'&&document.querySelectorAll('.spot').length);
+ await page.$eval('#my-rounds',b=>b.click());await press('#rounds','Start a round');
+ await until('the choice of holes',()=>{const s=[...document.querySelectorAll('#rounds label')].find(l=>l.textContent.startsWith('Holes'))?.querySelector('select'),o=[...s?.options||[]].find(o=>/1.*9/.test(o.textContent)&&!/18/.test(o.textContent));if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true});
+ await press('#rounds','Start');await on(1);
+ if(!await page.evaluate(()=>document.body.classList.contains('quiet')&&getComputedStyle(document.getElementById('plays')).display==='none'))throw Error('Live: slopes and heights are not off in a real round');
+ await stand([-122.3,47.6]);await press('#shotlog','Mark tee shot');await says('a place far from the hole to be refused','yards from hole 1');
+ await stand([-122.0680,47.3352],90);await press('#shotlog','Distance');await says('a poor location to be refused','only known to within 98 yards');
+ let count=(await round()).holes.length;if(count!==9)throw Error(`Live: the round has ${count} holes, not 9`);
+ for(let i=0;i<9;i++){
+  await on(i+1);const{tee,mid,green}=await page.evaluate(()=>{const h=golfShots.hole(),a=h.line[0],g=h.green;return{tee:a,mid:a.map((x,k)=>x+(g[k]-x)*.6),green:g}});
+  await stand(tee);await press('#shotlog','Mark tee shot');await until('the first shot',()=>document.querySelectorAll('.log-shots button').length===1);
+  await stand(mid);if(!i){await press('#shotlog','Distance');await says('the distance to the green','Green: front \\d+, middle \\d+, back \\d+ yards')}
+  await press('#shotlog','Mark shot');await until('the second shot',()=>document.querySelectorAll('.log-shots button').length===2);
+  if(i===4){await page.reload(READY);await on(5);const h=(await round()).holes;if(h[4].shots.length!==2||h[3].score!==4)throw Error('Live: the reload lost something');if(!await page.evaluate(()=>document.body.classList.contains('quiet')))throw Error('Live: slopes came back with the reload')}
+  await stand(green);await press('#shotlog','Mark shot');await until('the ball on the green',()=>/putts/.test(document.querySelector('.log-say')?.textContent));
+  await press('#shotlog','Putts: one more');if(i===6){await page.evaluate(()=>{location.hash='druids-glen-hole-12'});await press('#toast','Back to it');await on(7)}
+  await press('#shotlog',i<8?`Go to hole ${i+2}`:'Finish round');
+ }
+ await until('the finished scorecard',()=>/Round finished/.test(document.querySelector('#rounds[open] .say')?.textContent));
+ const r=await round();if(r.done!==true||r.holes.some(h=>h.score!==4||h.shots.length!==2||h.shots[0].lie!=='tee'||h.shots[1].src!=='gps'||!h.end))throw Error(`Live: the round was not kept as played: ${JSON.stringify(r).slice(0,600)}`);
+ if(await page.evaluate(()=>localStorage.getItem('playing')||document.body.classList.contains('quiet')))throw Error('Live: the round is over but the app still acts as if it were being played');
+ await context.close();
+ console.log('\u2713 Live');
+}
 async function offline(){
  const context=await browser.createBrowserContext(),page=await context.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Offline: ${e.message}`));
  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Offline: timed out waiting for ${what}. Page: "${await page.evaluate(()=>[document.getElementById('offline')?.textContent,document.getElementById('toast')?.textContent,document.getElementById('load')?.textContent,location.href].join(' | ')).catch(()=>'')}"`)}};
@@ -439,7 +474,7 @@ async function offline(){
  console.log('\u2713 Offline');
 }
 try{
-  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap,offline},only=process.argv.slice(2); // name some to run just those
+  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap,live,offline},only=process.argv.slice(2); // name some to run just those
   for(const[name,run]of Object.entries(parts))if(!only.length||only.includes(name))await run();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();
