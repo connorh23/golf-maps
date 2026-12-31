@@ -147,7 +147,7 @@ const makeTilt=(map,app)=>{
    for(const[cx,cy,cr]of clumps)for(let n=0;n<130;n++){const a=rnd(n*1.3+cx)*6.283,r=Math.sqrt(rnd(n*2.9+cy))*cr,x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;
     g.fillStyle=grey(.4-.17*x/(S*.4)-.22*(y-T*.44)/(T*.3)-.1*Math.sin(a)+.14*(rnd(n*9.1+cr)-.5));g.beginPath();g.ellipse(x,y,4+4*rnd(n),3+3*rnd(n*3),a,0,7);g.fill()}
    g.restore()}
-  g.save();g.translate(S*7+S/2,0);g.fillStyle='#fff';g.fillRect(-4,6,8,T-6);g.fillStyle='#de3b2a';g.beginPath();g.moveTo(4,10);g.quadraticCurveTo(60,0,122,66);g.quadraticCurveTo(60,104,4,150);g.fill();g.restore(); // the flag
+  g.save();g.translate(S*7+S/2,0);g.fillStyle='#fff';g.fillRect(-4,6,8,T-6);g.fillStyle='#de7348';g.beginPath();g.moveTo(4,10);g.quadraticCurveTo(60,0,122,66);g.quadraticCurveTo(60,104,4,150);g.fill();g.restore(); // the flag
   return c}
  const TINTS=[[38,58,40],[46,68,40],[58,80,42],[74,94,48],[92,106,56],[104,88,56]];
  // Points every 8 m along the hole, to find the trees that would stand in front of it.

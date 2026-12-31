@@ -361,8 +361,8 @@ function fillTreeTip(t){
 }
 function closeTree(){treeTip?.m.remove();treeTip=null}
 map.on('zoomend',()=>{if(marked.length)markTrees()});
-// The card beside a target. Closed, it shows the club and the actual distance, an orange dot for a curve, and a red or amber outline for trees.
-// An amber number is how far the shot plays past the longest club. Pressing the card opens a scorecard with a name for every number. The switch in the Layers menu keeps all cards open; each card can still be closed by hand.
+// The card beside a target. Closed, it shows the club and the actual distance, an orange dot for a curve, and a red or sand outline for trees.
+// A number on sand is how far the shot plays past the longest club. Pressing the card opens a scorecard with a name for every number. The switch in the Layers menu keeps all cards open; each card can still be closed by hand.
 // A card finds its own place beside the target until it is dragged. Then its middle stays where it was dropped on the ground, kept as `card` on the point, with a line to the
 // target. Dropping it on its target, or Delete, lets it find its own place again.
 let keepCards=false;const readCards=()=>{try{keepCards=localStorage.getItem('cards')==='open'}catch{}};readCards();
@@ -673,9 +673,10 @@ const RANKS=[50,10,2,1,.5,.25],FIRST_LINE='edge-topo-0.25';
 const topo={on:true,tilted:false,density:'medium',strength:25,color:'#ffffff'},topoOn=()=>(tilt.active()?topo.tilted:topo.on)&&(!course||terrainAt());
 const APART={low:27,medium:17,high:11}; // pixels between lines, on typical ground for the hole, when a spacing has fully faded in
 const START_AT=.5; // the share of that distance at which it starts to show
-const COLORS={'#ffffff':'White','#ffb547':'Amber','#fff04a':'Yellow','#ff5a4a':'Red','#ff7be0':'Pink','#5fd8ff':'Blue','#15231c':'Black'};
+const COLORS={'#ffffff':'White','#f0b83c':'Sand','#de7348':'Orange','#d42f43':'Red','#3fbf7f':'Green','#bfcdf2':'Sky','#06231a':'Black'};
+const OLD_COLORS={'#ffb547':'#f0b83c','#fff04a':'#f0b83c','#ff5a4a':'#d42f43','#ff7be0':'#de7348','#5fd8ff':'#bfcdf2','#15231c':'#06231a'}; // saved before the colors came from the brand
 // Saves from before white became the default have no v: their color and strength are not used. Older ones hold a spacing in feet instead of a density.
-const readContours=()=>{try{const t=JSON.parse(localStorage.getItem('contours'));if(t){topo.on=t.on!==false;topo.tilted=t.tilted===true;topo.density=APART[t.density]?t.density:t.every===1?'high':t.every>=5?'low':'medium';if(t.v===2){if(t.strength>=0&&t.strength<=100)topo.strength=t.strength;if(COLORS[t.color])topo.color=t.color}}}catch{}};readContours();
+const readContours=()=>{try{const t=JSON.parse(localStorage.getItem('contours'));if(t){topo.on=t.on!==false;topo.tilted=t.tilted===true;topo.density=APART[t.density]?t.density:t.every===1?'high':t.every>=5?'low':'medium';if(t.v===2){if(t.strength>=0&&t.strength<=100)topo.strength=t.strength;const c=OLD_COLORS[t.color]||t.color;if(COLORS[c])topo.color=c}}}catch{}};readContours();
 function decodeTopo(rows){
  return{type:'FeatureCollection',features:rows.map(r=>{let x=r[1],y=r[2];const c=[[x/1e6,y/1e6]];
   for(let i=3;i<r.length;i+=2){x+=r[i];y+=r[i+1];c.push([x/1e6,y/1e6])}
@@ -692,13 +693,13 @@ function drawTopo(){
  $('topo').setAttribute('aria-pressed',topoOn());$('topo-set').hidden=!course||!topoOn()&&!slopesOn();$('topo').hidden=$('lines').hidden=!course;
  $('density').value=topo.density;$('strength').value=topo.strength;
  for(const b of $('colors').children)b.setAttribute('aria-pressed',b.dataset.c===topo.color);
- const o=topo.strength/100,black=topo.color==='#15231c',on=topoOn()?'visible':'none',top=Math.min(1,o*1.9),tinted=!!hole&&elevOn(); // light lines need a dark edge on the white end of the elevation colors
+ const o=topo.strength/100,black=topo.color==='#06231a',on=topoOn()?'visible':'none',top=Math.min(1,o*1.9),tinted=!!hole&&elevOn(); // light lines need a dark edge on the white end of the elevation colors
  for(const s of RANKS){
   const l=`topo-${s}`,floor=s===50?.8:s===10?.35:0; // the widest lines never fade out completely
   map.setLayoutProperty(l,'visibility',on);map.setPaintProperty(l,'line-color',topo.color);
   map.setPaintProperty(l,'line-opacity',byZoom(s,[[START_AT,o*floor],[1,o*Math.max(floor,.9)],[2,o*1.1>1?1:o*1.1],[5,top]]));
   map.setPaintProperty(l,'line-width',byZoom(s,[[START_AT,.7],[1,.9],[2,1.15],[5,1.9],[12,2.3]]));
-  map.setLayoutProperty('edge-'+l,'visibility',on);map.setPaintProperty('edge-'+l,'line-color',black?'#ffffff':'#10261d');
+  map.setLayoutProperty('edge-'+l,'visibility',on);map.setPaintProperty('edge-'+l,'line-color',black?'#ffffff':'#06231a');
   map.setPaintProperty('edge-'+l,'line-opacity',byZoom(s,tinted?[[START_AT,o*floor*.8],[1,o*.8],[5,top*.7]]:[[2,0],[5,top*(black?.2:.3)]]));
   if(s<1)continue;
   map.setLayoutProperty('label-'+l,'visibility',on);map.setLayoutProperty('label-'+l,'icon-image',['concat',`ft-${topo.color.slice(1)}-`,['to-string',['get','ft']]]);
@@ -781,8 +782,8 @@ function drawSlopes(){
  const every=Math.max(.5,Math.round(GAP[topo.density]*mpp*4)/4),b=show&&map.getBounds(),key=show?[course.id,hole.n,every,!!greenView,features.length,topo.color,topo.strength].join():'';
  const seen=show?greensOf().filter(g=>g[0].some(p=>b.contains(p))||greenView===g||inside(map.getCenter().toArray(),g)):[],now=key&&key+seen.map(g=>g[0][0]).join();
  if(now===slopeShown)return;slopeShown=now;
- const o=topo.strength/100,line=Math.min(1,o*3),black=topo.color==='#15231c'; // short lines on a pale green need more than long contour lines to read the same
- for(const[l,c,w,a]of[['slopes-edge',black?'#ffffff':'#10261d',2.9,line*(black?.3:.5)],['slopes',topo.color,1.35,line]]){map.setPaintProperty(l,'line-color',c);map.setPaintProperty(l,'line-width',w);map.setPaintProperty(l,'line-opacity',a)}
+ const o=topo.strength/100,line=Math.min(1,o*3),black=topo.color==='#06231a'; // short lines on a pale green need more than long contour lines to read the same
+ for(const[l,c,w,a]of[['slopes-edge',black?'#ffffff':'#06231a',2.9,line*(black?.3:.5)],['slopes',topo.color,1.35,line]]){map.setPaintProperty(l,'line-color',c);map.setPaintProperty(l,'line-width',w);map.setPaintProperty(l,'line-opacity',a)}
  map.setLayoutProperty('slopes-label','icon-image',['concat',`pct-${topo.color.slice(1)}-`,['to-string',['get','pct']]]);map.setPaintProperty('slopes-label','icon-opacity',Math.min(1,o+.45));
  const out=[],apart=greenView?Math.ceil(84*mpp/every):0,add=c=>out.push({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:c}}),ll=(a,b)=>[s.w+a/s.kx,s.n-b/s.ky];
  for(const g of seen){
@@ -839,7 +840,7 @@ map.on('styleimagemissing',e=>{
  const m=/^(?:ft|pct)-([0-9a-f]{6})-(-?\d+)$/.exec(e.id);if(!m||map.hasImage(e.id))return;
  const c=document.createElement('canvas'),g=c.getContext('2d'),f='600 24px Archivo, system-ui, sans-serif',t=m[2]+(e.id[0]==='p'?'%':' ft');
  g.font=f;c.width=Math.ceil(g.measureText(t).width)+12;c.height=32;
- g.font=f;g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=6;g.strokeStyle=m[1]==='15231c'?'#ffffff':'#10261d';g.fillStyle='#'+m[1];
+ g.font=f;g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=6;g.strokeStyle=m[1]==='06231a'?'#ffffff':'#06231a';g.fillStyle='#'+m[1];
  g.strokeText(t,c.width/2,17);g.fillText(t,c.width/2,17);
  map.addImage(e.id,g.getImageData(0,0,c.width,c.height),{pixelRatio:2});
 });
@@ -906,7 +907,7 @@ function useLines(h){
 }
 // Outlines are switched separately for the photo, the rendering (which shows the same shapes itself, so they start off) and the elevation colors.
 const outlined={course:true,photo:false,art:false,elev:false},artOn=()=>art&&terrainAt(),elevOn=()=>elev.on&&terrainAt(),surface=()=>!hole?'course':elevOn()?'elev':artOn()?'art':'photo';
-const SHAPES={fairway:['#cdea7a',1.6,.07],tee:['#d3bcff',1.5,.2],bunker:['#ffd58a',1.4,.2],green:['#4df0a4',2.2,.16]}; // line color, line width, fill strength
+const SHAPES={fairway:['#b4e8be',1.6,.07],tee:['#bfcdf2',1.5,.2],bunker:['#f0b83c',1.4,.2],green:['#3fbf7f',2.2,.16]}; // line color, line width, fill strength
 function drawOutlines(){
  const on=outlined[surface()];$('lines').setAttribute('aria-pressed',on);
  for(const l of[...Object.keys(SHAPES).flatMap(k=>[k+'-fill',k+'-edge',k]),'path'])map.setLayoutProperty(l,'visibility',on&&!(l.endsWith('-fill')&&surface()==='elev')?'visible':'none'); // no fills over the elevation colors: they would tint them
@@ -925,11 +926,11 @@ const REACH={fairway:6,green:2.5,bunker:1.2,tee:1};
 const smoothShape=f=>{const m=REACH[f.properties.k],g=f.geometry;if(!m)return f;const poly=c=>c.map(r=>smoothRing(r,m));
  return{...f,geometry:{type:g.type,coordinates:g.type==='Polygon'?poly(g.coordinates):g.coordinates.map(poly)}}};
 
-// Elevation colors, as on a classic relief map: green at the lowest ground on this hole's own tees, fairway and green, then yellow, tan and brown up to white at the highest.
+// Elevation colors, as on a classic relief map: green at the lowest ground on this hole's own tees, fairway and green, then sand, orange and brown up to white at the highest.
 // Nearby hills and hollows beyond that range stay solid green or white. Zoomed in, the range follows the part of the hole in view.
 const elev={on:false,opacity:65};let elevJob=0,elevKey='',tint=null,tintTimer=0;
 const readElev=()=>{try{const e=JSON.parse(localStorage.getItem('elevation'));if(e){elev.on=e.on===true;if(e.opacity>=0&&e.opacity<=100)elev.opacity=e.opacity}}catch{}};readElev();
-const HEIGHTS=['#1d6b45','#4f9650','#98c069','#e6e08f','#e3b967','#bf8145','#8f5a38','#b59a88','#ffffff'].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)));
+const HEIGHTS=['#00573f','#3a9a66','#a3d39c','#f1e6b0','#f0b83c','#de7348','#9c4a2b','#b99f92','#ffffff'].map(h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)));
 $('tints').style.background=`linear-gradient(90deg,${HEIGHTS.map(c=>`rgb(${c})`)})`;
 function clearElev(){elevJob++;elevKey='';clearTimeout(tintTimer);tintTimer=0;tint=null;dropLayer('elev');tilt.colors();$('elev-key').hidden=true}
 async function drawElev(){
@@ -1357,35 +1358,35 @@ map.on('load',async()=>{
  const wide=w=>['interpolate',['linear'],['zoom'],13,w*.6,16,w,19,w*1.5];
  for(const[k,[color,,fill]]of Object.entries(SHAPES))map.addLayer({id:k+'-fill',type:'fill',source:'geo',filter:['==',['get','k'],k],paint:{'fill-color':color,'fill-opacity':fill,'fill-antialias':false}},FIRST_LINE);
  for(const[k,[color,w]]of Object.entries(SHAPES)){const f={type:'line',source:'geo',filter:['==',['get','k'],k],layout:{'line-join':'round'}};
-  map.addLayer({...f,id:k+'-edge',paint:{'line-color':'#0c2419','line-width':wide(w+2),'line-opacity':.5,'line-blur':.6}});map.addLayer({...f,id:k,paint:{'line-color':color,'line-width':wide(w)}})}
+  map.addLayer({...f,id:k+'-edge',paint:{'line-color':'#06231a','line-width':wide(w+2),'line-opacity':.5,'line-blur':.6}});map.addLayer({...f,id:k,paint:{'line-color':color,'line-width':wide(w)}})}
  const faint=o=>['case',['get','any'],o*.35,o],kind=n=>['==',['get','plan'],n];
  map.addLayer({id:'path',type:'line',source:'path',filter:kind(0),layout:{'line-cap':'round'},paint:{'line-color':'#fff','line-width':1.5,'line-dasharray':[2,2],'line-opacity':['case',['get','any'],.25,.7]}});
  // Saved plans of the other holes: a solid line through their points.
- map.addLayer({id:'plans-edge',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#10261d','line-width':5,'line-opacity':faint(.5)}});map.addLayer({id:'plans',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#fff','line-width':2.5,'line-opacity':faint(1)}});
- map.addLayer({id:'plans-dot',type:'circle',source:'path',filter:kind(2),paint:{'circle-radius':4.5,'circle-color':'#3c5697','circle-stroke-color':'#fff','circle-stroke-width':2,'circle-opacity':faint(1),'circle-stroke-opacity':faint(1)}});
+ map.addLayer({id:'plans-edge',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#06231a','line-width':5,'line-opacity':faint(.5)}});map.addLayer({id:'plans',type:'line',source:'path',filter:kind(1),paint:{'line-color':'#fff','line-width':2.5,'line-opacity':faint(1)}});
+ map.addLayer({id:'plans-dot',type:'circle',source:'path',filter:kind(2),paint:{'circle-radius':5,'circle-color':'#06231a','circle-stroke-color':'#fff','circle-stroke-width':1.5,'circle-opacity':faint(.25),'circle-stroke-opacity':faint(1)}});
  for(const s of[1,2,10,50])map.addLayer({id:`label-topo-${s}`,type:'symbol',source:'topo',filter:only(s),layout:{'symbol-placement':'line','symbol-spacing':260,'icon-rotation-alignment':'map','icon-keep-upright':true,'icon-padding':6}});drawTopo();
  for(const id of['slopes-edge','slopes'])map.addLayer({id,type:'line',source:'slopes',filter:['==',['geometry-type'],'LineString'],layout:{'line-cap':'round','line-join':'round'}});
  map.addLayer({id:'slopes-label',type:'symbol',source:'slopes',filter:['==',['geometry-type'],'Point'],layout:{'icon-allow-overlap':true}});
  const tree=(...k)=>['match',['get','k'],k,true,false]; // trees in the way of a shot: a red glow. Those the ball clears: a white dashed circle, faint once dimmed
- map.addLayer({id:'trees-glow',type:'line',source:'trees',filter:tree('hit'),paint:{'line-color':'#ff4a3d','line-width':16,'line-blur':12,'line-opacity':.85}});
- map.addLayer({id:'trees-fill',type:'fill',source:'trees',filter:tree('hit'),paint:{'fill-color':'#ff4a3d','fill-opacity':.42}});
- map.addLayer({id:'trees-edge',type:'line',source:'trees',filter:tree('hit'),paint:{'line-color':'#ff4a3d','line-width':2.25}});
+ map.addLayer({id:'trees-glow',type:'line',source:'trees',filter:tree('hit'),paint:{'line-color':'#d42f43','line-width':16,'line-blur':12,'line-opacity':.85}});
+ map.addLayer({id:'trees-fill',type:'fill',source:'trees',filter:tree('hit'),paint:{'fill-color':'#d42f43','fill-opacity':.42}});
+ map.addLayer({id:'trees-edge',type:'line',source:'trees',filter:tree('hit'),paint:{'line-color':'#d42f43','line-width':2.25}});
  map.addLayer({id:'trees-ring-edge',type:'line',source:'trees',filter:tree('clear'),paint:{'line-color':'#06231a','line-width':5,'line-opacity':.4,'line-blur':1.5}});
  map.addLayer({id:'trees-ring',type:'line',source:'trees',filter:tree('clear','dim'),paint:{'line-color':'#fff','line-width':['match',['get','k'],'dim',1.5,2.25],'line-opacity':['match',['get','k'],'dim',.4,1],'line-dasharray':[2.6,1.7]}});
  map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#fff','fill-opacity':.05}});
  map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#06231a','line-width':2.75,'line-opacity':['interpolate',['linear'],['get','far'],0,.45,1,.18]}});
  map.addLayer({id:'rings',type:'line',source:'rings',paint:{'line-color':'#fff','line-width':1.25,'line-opacity':['interpolate',['linear'],['get','far'],0,1,1,.4]}});
- map.addLayer({id:'arcs-edge',type:'line',source:'arcs',layout:{'line-cap':'round'},paint:{'line-color':'#10261d','line-width':['case',['==',['get','k'],'stock'],7,4.5],'line-opacity':.5}});
- map.addLayer({id:'arcs-range',type:'line',source:'arcs',filter:['==',['get','k'],'range'],paint:{'line-color':'#bfeaff','line-width':2.5,'line-dasharray':[2.5,1.5]}});
- map.addLayer({id:'arcs-stock',type:'line',source:'arcs',filter:['==',['get','k'],'stock'],layout:{'line-cap':'round'},paint:{'line-color':'#ffe14a','line-width':4}});
+ map.addLayer({id:'arcs-edge',type:'line',source:'arcs',layout:{'line-cap':'round'},paint:{'line-color':'#06231a','line-width':['case',['==',['get','k'],'stock'],7,4.5],'line-opacity':.5}});
+ map.addLayer({id:'arcs-range',type:'line',source:'arcs',filter:['==',['get','k'],'range'],paint:{'line-color':'#bfcdf2','line-width':2.5,'line-dasharray':[2.5,1.5]}});
+ map.addLayer({id:'arcs-stock',type:'line',source:'arcs',filter:['==',['get','k'],'stock'],layout:{'line-cap':'round'},paint:{'line-color':'#f0b83c','line-width':4}});
  const shot=k=>['==',['get','k'],k];
  map.addLayer({id:'shots-target',type:'line',source:'shots',filter:shot('target'),paint:{'line-color':'#fff','line-width':1.75,'line-opacity':.9,'line-dasharray':[1.5,2.5]}});
  map.addLayer({id:'shots-aim-edge',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':'#06231a','line-width':7,'line-opacity':.85}});map.addLayer({id:'shots-aim',type:'line',source:'shots',filter:shot('aim'),paint:{'line-color':AIM,'line-width':3.5}});
  map.addLayer({id:'shots-reach-edge',type:'line',source:'shots',filter:shot('reach'),paint:{'line-color':'#06231a','line-width':5,'line-opacity':.7}});map.addLayer({id:'shots-reach',type:'line',source:'shots',filter:shot('reach'),paint:{'line-color':AIM,'line-width':2.25,'line-dasharray':[3,2.5]}});
  map.addLayer({id:'shots-part-edge',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':'#06231a','line-width':3,'line-opacity':.65}});map.addLayer({id:'shots-part',type:'line',source:'shots',filter:shot('part'),layout:{'line-join':'round'},paint:{'line-color':AIM,'line-width':1.1}});
- map.addLayer({id:'leash-edge',type:'line',source:'leash',paint:{'line-color':'#fff','line-width':4.5,'line-opacity':.9}});map.addLayer({id:'leash',type:'line',source:'leash',paint:{'line-color':'#3c5697','line-width':2}});
- map.addLayer({id:'ends-edge',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':5.5,'line-opacity':.8}});map.addLayer({id:'ends',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':AIM,'line-width':2}});
- map.addLayer({id:'shots-edge',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#10261d','line-width':6,'line-opacity':.55}});map.addLayer({id:'shots',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#fff','line-width':3}});
+ map.addLayer({id:'leash-edge',type:'line',source:'leash',paint:{'line-color':'#06231a','line-width':3.5,'line-opacity':.45}});map.addLayer({id:'leash',type:'line',source:'leash',paint:{'line-color':'#fff','line-width':1.25,'line-opacity':.9}});
+ map.addLayer({id:'ends-edge',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':'#06231a','line-width':5.5,'line-opacity':.8}});map.addLayer({id:'ends',type:'line',source:'ends',filter:['==',['geometry-type'],'LineString'],layout:{'line-join':'round'},paint:{'line-color':AIM,'line-width':2}});
+ map.addLayer({id:'shots-edge',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#06231a','line-width':6,'line-opacity':.55}});map.addLayer({id:'shots',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#fff','line-width':3}});
  setTimeout(()=>document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show'),innerWidth<=760?0:6000); // credits fold into the i button
  status('');drawLocks();readDrafts();route();addEventListener('hashchange',route);started();
 });
