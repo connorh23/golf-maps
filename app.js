@@ -21,7 +21,7 @@ map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution
 map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'bottom-right');
 map.addControl(new maplibregl.ScaleControl({unit:'imperial'}),'bottom-left');
 // The tilted view is in tilt.js.
-const tilt=makeTilt(map,{hole:()=>hole,course:()=>course,view:()=>holeView,features:()=>features,relief:()=>relief,scene:()=>renderHole.load(sceneOf(course)),id:()=>sceneOf(course),on:()=>!!hole&&terrainAt(),art:()=>artOn(),green:()=>greenView,
+const tilt=makeTilt(map,{points:()=>logging?.plan&&plan?.ball?ballPoints():null,low:()=>logging?$('dock').offsetHeight+40:0,hole:()=>hole,course:()=>course,view:()=>holeView,features:()=>features,relief:()=>relief,scene:()=>renderHole.load(sceneOf(course)),id:()=>sceneOf(course),on:()=>!!hole&&terrainAt(),art:()=>artOn(),green:()=>greenView,
  drawn:()=>artLayer&&artPic,elev:()=>tint&&map.getLayer('elev')?{canvas:tint.g.canvas,corners:tint.corners,key:[elevKey,tint.lo,tint.hi].join(),opacity:elev.opacity/100}:null,above:'edge-topo-0.25',
  mpp:v=>mppOf(v),status:t=>{if(t||$('load').textContent==='Standing up the trees')status(t)},say:t=>tiers.say(t,{ms:9000}),changed:()=>{if(map.getSource('topo')){drawTopo();drawDense();drawDetail()}}});
 map.getContainer().append($('elev-key'),$('load'));
@@ -60,8 +60,9 @@ function holeCamera(h,plan){
 function fitHole(h){map.resize();holeView=holeCamera(h,plan);fit(holeView.pts,holeView.bearing);drawArt()}
 let holeView=null;
 // The rest of the hole, from the ball. The rendering stays the one of the whole hole, so nothing is drawn again for it.
+const ballPoints=()=>[...starts(),...(greenRings()?.[0]||[])];
 function fitBall(){
- if(tilt.active()||!plan?.ball)return;const pts=[...starts(),...(greenRings()?.[0]||[])],{center,zoom,bearing}=frame(pts,holeView?.bearing||0,18);
+ if(!plan?.ball||tilt.fly()||tilt.active())return;const pts=ballPoints(),{center,zoom,bearing}=frame(pts,holeView?.bearing||0,18);
  map.stop();map[still?'jumpTo':'flyTo']({center,zoom,bearing,duration:900,essential:true});
 }
 const bearingOf=l=>{const a=maplibregl.MercatorCoordinate.fromLngLat(l[0]),b=maplibregl.MercatorCoordinate.fromLngLat(l[l.length-1]);return Math.atan2(b.x-a.x,a.y-b.y)*180/Math.PI};
@@ -608,7 +609,7 @@ function savePlan(drop=[]){
 const draft=()=>({key:planKey(),tee:plan.tee,pts:plan.pts,note:plan.note});
 function dropPlan(){
  const key=planKey(),n=hole.n;readSaved();const was=saved.get(key),mine=plans.get(key);if(!keepSaved(m=>m.delete(key)))return;
- plans.delete(key);showPlanned();drawPlan();
+ plans.delete(key);fromBall=null;showPlanned();drawPlan();
  tiers.say(`The plan for hole ${n} is deleted.`,{ms:30000,button:'Undo',run:()=>{if(!was||!keepSaved(m=>{if(!m.has(key))m.set(key,was)}))return;if(mine)plans.set(key,mine);if(course)showPlanned();redraw(key)}});
 }
 const redraw=key=>{if(hole&&planKey()===key)drawPlan()};
@@ -1161,7 +1162,8 @@ map.on('moveend',spaceHoles);
 // While the shots of a round are on the map (shots.js), the plan steps aside, unless the round is being played: logging is {key,click,left,room,plan,ball,changed}. plan: it stays, and starts at `ball` when that is set.
 // changed() is called when the plan was. Going to any other hole ends it.
 function leaveLog(){if(!logging||hole&&planKey()===logging.key)return;const l=logging;stopLog();l.left()}
-function stopLog(){logging=null;document.body.classList.remove('logging','planning')}
+const endNote=()=>{$('plan-note').blur();document.body.classList.remove('noting')}; // leaving the box keeps what was typed, also where a press on a button does not take the focus from it
+function stopLog(){endNote();logging=null;document.body.classList.remove('logging','planning')}
 function pick(h,quiet,replace){ // replace: the address changes without a new step for the Back button
  const lost=document.activeElement?.closest('#holes,.hole,#whole');if(placing)stopPlacing();closeGreen();hole=h;leaveLog();sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
  holeView=null;slope=SLOPE;slopeKey='';h&&artOn()?leaveArt():clearArt();drawBar();drawHoles();drawPlan();drawTopo();
@@ -1231,15 +1233,17 @@ window.golfApp={
  saveForRound:id=>{if(offlineOn&&!savedOffline().includes(id)&&!savingCourse&&course?.id===id)saveOffline(true)},
  log:{ // what shots.js needs
   async start(key,{click,left,changed,plan=false,room=236}){ // room: how high the panel gets, in pixels
-   const[id,s,n]=key.split('/');logging={key,click,left,changed,room,plan,ball:null};document.body.classList.add('logging');document.body.classList.toggle('planning',plan);
+   const[id,s,n]=key.split('/');endNote();logging={key,click,left,changed,room,plan,ball:null};document.body.classList.add('logging');document.body.classList.toggle('planning',plan);
    if(hole&&planKey()===key){drawPlan();sheet(false);fitHole(hole)}else await go(id,+s,n,true)},
   stop(){stopLog();if(hole){drawPlan();fitHole(hole)}},
   // Between planning the hole and editing its shots.
-  view(on,room){if(!logging)return;logging.plan=on;logging.room=room;document.body.classList.toggle('planning',on);closeGreen();drawPlan();fitHole(hole);if(plan?.ball)fitBall()},
+  // The note of the plan and what else is kept with it, above the panel.
+  note(on=!document.body.classList.contains('noting')){if(!on)endNote();else{document.body.classList.add('noting');$('plan-note').focus()}logging?.changed?.()},
+  view(on,room){if(!logging)return;endNote();logging.plan=on;logging.room=room;document.body.classList.toggle('planning',on);closeGreen();drawPlan();fitHole(hole);if(plan?.ball)fitBall()},
   // Where the ball lies, or null for the tee. still: the map stays where it is.
-  ball(at,still){if(!logging?.plan||String(at)===String(logging.ball))return;logging.ball=at;drawPlan();if(!still)at?fitBall():fitHole(hole)},
+  ball(at,still){if(!logging?.plan||String(at)===String(logging.ball))return;logging.ball=at;if(!still)endNote();drawPlan();if(!still)at?fitBall():fitHole(hole)},
   tees(id){if(id&&teesOf()?.tees.some(t=>t.id===id)&&teeOf()?.id!==id)pickTee(id)},
-  tools:()=>({moved:!!plan?.moved,ball:!!plan?.ball,saved:!!savedAt(hole)}),
+  tools:()=>({moved:!!plan?.moved,ball:!!plan?.ball,saved:!!savedAt(hole),noting:document.body.classList.contains('noting')}),
   onGreen:p=>onGreen(p),green:()=>greenRings()?.[0],plan:()=>{const p=savedAt(hole);return p&&{tee:p.tee,pts:targetsOf(p).map(t=>t.at)}},
   ready:()=>!!features.length,lineOf:(k,n)=>course.sets[k]?.holes.find(h=>h.n===n)?.line,bag:()=>tiers.clubs?inBag().map(c=>({...c})):[],clubs:()=>tiers.clubs?inBag().map(c=>c.club):[...NAMES],
   lie:p=>{if(!features.length)return null;for(const k of['green','bunker','tee','fairway'])if(features.some(f=>f.properties.k===k&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(r=>inside(p,r))))return k;return'rough'}},
@@ -1372,8 +1376,11 @@ $('bag').onclick=e=>{if(e.target===$('bag'))$('bag').close()};
 function redrive(){const k=planKey(),p=plans.get(k);if(p&&!savedAt(hole)){replace(hole,p);touch(k)}drawPlan()}
 $('reset').onclick=resetPlan;
 $('save').onclick=()=>plan.moved||!savedAt(hole)?void savePlan():sheet(!document.body.classList.contains('sheet'));
-$('unplan').onclick=dropPlan;$('memo').onclick=()=>{if(!logging)sheet(true)};
-$('plan-note').oninput=()=>{plan.note=$('plan-note').value;keepPlan();drawSave()};
+$('unplan').onclick=dropPlan;$('memo').onclick=()=>logging?golfApp.log.note(true):sheet(true);
+$('plan-note').oninput=()=>{
+ plan.note=$('plan-note').value;if(!plan.ball){keepPlan();drawSave();return}
+ const key=planKey(),d=plans.get(key)||(savedAt(hole)?null:freshPlan(hole));if(d){d.note=plan.note;d.moved=true;plans.set(key,d)}drawSave()}; // from the ball, the note still belongs to the hole's own plan
+$('plan-note').onchange=()=>{if(plan?.ball&&savedAt(hole))keepSaved(m=>{const k=planKey();if(m.has(k))m.set(k,{...m.get(k),note:plan.note.trim(),at:Date.now()})})};
 $('whole').onclick=()=>pick(null);$('all-holes').onclick=()=>{whole=!whole;strip();$('holes').scrollLeft=0};
 const step=d=>{const h=course.sets[sub].holes,i=hole?h.indexOf(hole)+d:d>0?0:h.length-1;pick(h[(i+h.length)%h.length],false,!!hole)};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);

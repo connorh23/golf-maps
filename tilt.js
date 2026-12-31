@@ -24,16 +24,17 @@ const makeTilt=(map,app)=>{
   app.say(matchMedia('(pointer:coarse)').matches?'You can also tilt with two fingers. Twist them to turn the map.':'You can also hold the right mouse button and drag to tilt and turn the map.')}
 
  // The tilted camera that shows the whole hole in the clear part of the map.
+ const points=h=>app.points()||[...h.fit,...h.line];
  function solve(){
   const h=app.hole(),v=app.view(),s=scene;if(!h||!v||!s||demId!==app.id())return null;
   const e=map.getContainer(),W=e.clientWidth,H=e.clientHeight,tall=H>W,b=v.bearing*RAD,cb=Math.cos(b),sb=Math.sin(b),D=H/2/Math.tan(map.transform._fov/2),c=Math.cos(VIEW*RAD),q=Math.sin(VIEW*RAD);
-  const P=[...h.fit,...h.line].map(p=>{const x=(p[0]-s.w)*s.kx,y=(s.n-p[1])*s.ky;return[x*cb+y*sb,x*sb-y*cb,land(s,x,y)*times]}),level=P.reduce((n,p)=>n+p[2],0)/P.length;for(const p of P)p[2]-=level; // metres right, away and up from the hole's middle height
-  const left=tall?34:64,right=tall?72:84,top=tall?190:130,low=tall?130:110,mid=i=>(Math.min(...P.map(p=>p[i]))+Math.max(...P.map(p=>p[i])))/2;
+  const P=points(h).map(p=>{const x=(p[0]-s.w)*s.kx,y=(s.n-p[1])*s.ky;return[x*cb+y*sb,x*sb-y*cb,land(s,x,y)*times]}),level=P.reduce((n,p)=>n+p[2],0)/P.length;for(const p of P)p[2]-=level; // metres right, away and up from the hole's middle height
+  const left=tall?34:64,right=tall?72:84,top=tall?190:130,low=Math.max(tall?130:110,app.low()),most=app.points()?5:1e9,mid=i=>(Math.min(...P.map(p=>p[i]))+Math.max(...P.map(p=>p[i])))/2;
   let r=mid(0),f=mid(1),k=1/app.mpp(v);
   for(let i=0;i<80;i++){
    const S=P.map(p=>{const X=(p[0]-r)*k,Y=(p[1]-f)*k,Z=p[2]*k,w=Math.max(.2*D,D+Y*q-Z*c);return[X*D/w,(Y*c+Z*q)*D/w]}),X=S.map(p=>p[0]),Y=S.map(p=>p[1]),x0=Math.min(...X),x1=Math.max(...X),y0=Math.min(...Y),y1=Math.max(...Y);
    r+=((x0+x1)/2-(left-right)/2)/k*.6;f+=((y0+y1)/2-(low-top)/2)/k/c*.35;
-   k*=clamp(Math.min((W-left-right)/(x1-x0||1),(H-top-low)/(y1-y0||1)),.7,1.4)**.4}
+   k*=clamp(Math.min((W-left-right)/(x1-x0||1),(H-top-low)/(y1-y0||1)),.7,1.4)**.4;k=Math.min(k,most)} // most: pixels in a metre, so that a short shot is not shown from right above the ground
   // The library tells a camera by the ground it looks at, so follow the line of sight from the camera down to the ground.
   const far=D/k,spot=d=>{const ahead=f+(d-far)*q;return[r*cb+ahead*sb,r*sb-ahead*cb]};let d=far*.2;
   while(d<far*3&&level+(far-d)*c>land(s,...spot(d))*times)d+=1;
@@ -45,7 +46,7 @@ const makeTilt=(map,app)=>{
  function settle(){
   if(!nudges||!wanted||app.green()||!map.terrain||rise<1||map.getPitch()<30)return;nudges--;
   const h=app.hole(),e=map.getContainer(),W=e.clientWidth,H=e.clientHeight;if(!h)return;
-  if(h.fit.map(p=>map.project(p)).some(p=>p.x<10||p.x>W-10||p.y<70||p.y>H-70))fly(500)}
+  if((app.points()||h.fit).map(p=>map.project(p)).some(p=>p.x<10||p.x>W-10||p.y<70||p.y>H-70))fly(500)}
  for(const k of['pointerdown','wheel'])map.getContainer().addEventListener(k,()=>{nudges=0},{passive:true});
 
  // ---- the ground: heights as map tiles
