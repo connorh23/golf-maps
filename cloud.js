@@ -35,5 +35,5 @@ const cloud=golfLimits.api?(()=>{
   pay:async every=>(await must(await call('POST','checkout',JSON.stringify({every})))).url,
   billing:async()=>(await must(await call('POST','portal'))).url,
   endTrial:async()=>must(await call('POST','trial-end')),
-  async file(path){await tiers.ready;const t=await token();return fetch(path,{headers:t?{authorization:`Bearer ${t}`}:{}})}};
+  async file(path,more){await tiers.ready;const t=await token();return fetch(path,{...more,headers:t?{authorization:`Bearer ${t}`}:{}})}};
 })():null;

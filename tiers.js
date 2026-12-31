@@ -202,7 +202,8 @@ function askToKeep(){
   buttons:[{text:'Remove from this browser',main:!lost,run:wipe},{text:'Keep them here',run:()=>put('kept',s.user)},{text:'Sign in again',main:!!lost,run:signIn}]});
 }
 async function wipe(){
- leaving=true;accountSync.clear();if(!trying)await new Promise(r=>{const d=indexedDB.deleteDatabase('dogleg-rounds');d.onsuccess=d.onerror=d.onblocked=r;setTimeout(r,2000)});
+ leaving=true;accountSync.clear();if(!trying&&window.caches){localStorage.removeItem('offline');await Promise.all(['dogleg-app','dogleg-courses'].map(n=>caches.delete(n))).catch(()=>{})}
+ if(!trying)await new Promise(r=>{const d=indexedDB.deleteDatabase('dogleg-rounds');d.onsuccess=d.onerror=d.onblocked=r;setTimeout(r,2000)});
  for(const k of['rounds','roundsHere','roundsAt','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
 }
 
@@ -260,7 +261,7 @@ function startTrial(){
 let arrived;
 const api=window.tiers={trying,ready:new Promise(r=>arrived=r),unreachable:()=>arrived(),
  // Map files that only Pro gets are asked for with proof of who is asking, where there is a server to check it.
- file:path=>cloud&&on.pro&&isPro()&&/^(topo\/.*\.json|scene\/.*\.png)$/.test(path)?cloud.file(path):fetch(path),
+ file:(path,more)=>cloud&&on.pro&&isPro()&&/^(topo\/.*\.json|scene\/.*\.png)$/.test(path)?cloud.file(path,more):fetch(path,more),
  on,check,stopSave,roundsFull,saved,favorited,holeOpened,say,late,seePro,calm:()=>{if(note?.bad)hush()},account:null,
  get tier(){return tier},get user(){return who?.id||null},get terrain(){return isPro()},get clubs(){return isPro()},
  // t: guest, free or pro. person: the signed-in user, or null. Called whenever the account service has news.
