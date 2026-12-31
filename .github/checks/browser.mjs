@@ -100,6 +100,7 @@ async function visit(size,label){
   // Bent a little more at a time, the drive comes to pass just over a tree.
   await page.$eval('.yds.open',b=>b.click());
   const free=()=>page.evaluate(()=>golfApp.trees().find(t=>t.clear&&document.elementFromPoint(t.x,t.y)?.matches('canvas')));
+  await until('the map to stand still',()=>{const r=document.querySelector('.spot.green').getBoundingClientRect(),at=r.x+','+r.y,n=window.still?.at===at?window.still.n+1:0;window.still={at,n};return n>20});
   let tree;for(let i=0;i<40&&!(tree=await free());i++)await page.$eval('.bend',b=>{b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))});
   if(!tree)throw Error(`${label}: no tree that a bent drive clears`);
   await page.mouse.click(tree.x,tree.y);
