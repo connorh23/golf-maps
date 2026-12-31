@@ -1053,7 +1053,7 @@ function drawList(keep){
   return keys.map(([,k,n])=>row(+k,n,c.city))});
  const top=[...hit.filter(favorite).map(courseRow),...holeRows],title=t=>el('li',{className:'group',textContent:t});
  $('list').replaceChildren(...(top.length?[title('Favorites'),...top]:[]),...(top.length&&hit.some(c=>!favorite(c))?[title('Courses')]:[]),...hit.filter(c=>!favorite(c)).map(courseRow));
- if(!q)$('list').prepend(el('li',{},el('button',{onclick:()=>go()},el('b',{textContent:'All courses'}),el('span',{textContent:'Show the county map'}))));
+ if(!q)$('list').prepend(el('li',{},el('button',{onclick:()=>go()},el('b',{textContent:'All courses'}),el('span',{textContent:'Show every course on the map'}))));
  if(!hit.length)$('list').append(el('li',{id:'none',textContent:'No course matches that search.'}));
  if(!q&&!keep)$('list').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
 }
