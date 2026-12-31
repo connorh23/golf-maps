@@ -585,7 +585,7 @@ function resetPlan(){
 }
 addEventListener('storage',e=>{if(e.key!=='plans'||!courses.length)return;readSaved();showPlanned();if(hole&&!plan?.moved)drawPlan()});
 // Dispersion rings around a point a shot is aimed at: 10, 20 and 30 yards, or 10, 20, 30 and 60 feet when the shot is going into a green. A point shows its rings while it is
-// being moved. With the switch in Layers on, every aim point keeps its rings.
+// being moved. With the switch in Layers on, every aim point keeps its rings. They fade outward: `far` is 0 for the ring nearest the point and 1 for the last.
 const YARD_RINGS=[10,20,30].map(n=>({n,yds:n,unit:'yds'})),FOOT_RINGS=[10,20,30,60].map(n=>({n,yds:n/3,unit:'ft'}));
 const intoGreen=p=>yards(p,hole.green)<30||features.some(f=>f.properties.k==='green'&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(g=>inside(p,g)));
 const ringsAt=p=>intoGreen(p)?FOOT_RINGS:YARD_RINGS;
@@ -595,8 +595,8 @@ const ringed=()=>plan?plan.pts.filter(t=>keepRings||aimed===t):[];
 function aim(t){if(aimed===t)return;aimed=t;drawRings();placeTags()}
 function drawRings(){
  const on=ringed();$('shot-set').hidden=!hole;$('cards').setAttribute('aria-pressed',keepCards);$('plays').setAttribute('aria-pressed',playsLike&&terrainAt());$('rings').setAttribute('aria-pressed',keepRings);
- map.getSource('rings').setData({type:'FeatureCollection',features:on.flatMap(({at:p})=>ringsAt(p).map(({n,yds,unit})=>{const r=yds/MY/RAD;
-  return{type:'Feature',properties:{n,unit},geometry:{type:'Polygon',coordinates:[Array.from({length:73},(_,i)=>{const t=i%72*Math.PI/36;return[p[0]+Math.cos(t)*r/kx(p),p[1]+Math.sin(t)*r]})]}}}))});
+ map.getSource('rings').setData({type:'FeatureCollection',features:on.flatMap(({at:p})=>ringsAt(p).map(({n,yds,unit},i,all)=>{const r=yds/MY/RAD;
+  return{type:'Feature',properties:{n,unit,far:i/(all.length-1)},geometry:{type:'Polygon',coordinates:[Array.from({length:73},(_,i)=>{const t=i%72*Math.PI/36;return[p[0]+Math.cos(t)*r/kx(p),p[1]+Math.sin(t)*r]})]}}}))});
  const n=on.reduce((n,t)=>n+ringsAt(t.at).length,0);
  while(ringTags.length<n)ringTags.push(new maplibregl.Marker({element:el('div',{className:'ring-tag'})}).setLngLat(plan.tee).addTo(map));
  while(ringTags.length>n)ringTags.pop().remove();
@@ -1337,9 +1337,9 @@ map.on('load',async()=>{
  map.addLayer({id:'trees-edge',type:'line',source:'trees',filter:tree('hit'),paint:{'line-color':'#ff4a3d','line-width':2.25}});
  map.addLayer({id:'trees-ring-edge',type:'line',source:'trees',filter:tree('clear'),paint:{'line-color':'#06231a','line-width':5,'line-opacity':.4,'line-blur':1.5}});
  map.addLayer({id:'trees-ring',type:'line',source:'trees',filter:tree('clear','dim'),paint:{'line-color':'#fff','line-width':['match',['get','k'],'dim',1.5,2.25],'line-opacity':['match',['get','k'],'dim',.4,1],'line-dasharray':[2.6,1.7]}});
- map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#ff9a4d','fill-opacity':.09}});
- map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#10261d','line-width':4.5,'line-opacity':.45}});
- map.addLayer({id:'rings',type:'line',source:'rings',paint:{'line-color':'#ffb27a','line-width':2}});
+ map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#fff','fill-opacity':.05}});
+ map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#06231a','line-width':2.75,'line-opacity':['interpolate',['linear'],['get','far'],0,.45,1,.18]}});
+ map.addLayer({id:'rings',type:'line',source:'rings',paint:{'line-color':'#fff','line-width':1.25,'line-opacity':['interpolate',['linear'],['get','far'],0,1,1,.4]}});
  map.addLayer({id:'arcs-edge',type:'line',source:'arcs',layout:{'line-cap':'round'},paint:{'line-color':'#10261d','line-width':['case',['==',['get','k'],'stock'],7,4.5],'line-opacity':.5}});
  map.addLayer({id:'arcs-range',type:'line',source:'arcs',filter:['==',['get','k'],'range'],paint:{'line-color':'#bfeaff','line-width':2.5,'line-dasharray':[2.5,1.5]}});
  map.addLayer({id:'arcs-stock',type:'line',source:'arcs',filter:['==',['get','k'],'stock'],layout:{'line-cap':'round'},paint:{'line-color':'#ffe14a','line-width':4}});
