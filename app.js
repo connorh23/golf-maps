@@ -26,10 +26,11 @@ const tilt=makeTilt(map,{hole:()=>hole,course:()=>course,view:()=>holeView,featu
  mpp:v=>mppOf(v),status:t=>{if(t||$('load').textContent==='Standing up the trees')status(t)},say:t=>tiers.say(t,{ms:9000}),changed:()=>{if(map.getSource('topo')){drawTopo();drawDense();drawDetail()}}});
 map.getContainer().append($('elev-key'),$('load'));
 
+let logging=null; // the shots of a round on the map: see leaveLog
 // Camera that shows every point with the map turned to `bearing`.
 function frame(points,bearing,most=19){
  const box=map.getContainer(),W=box.clientWidth,H=box.clientHeight;
- const tall=W<H,pad={t:tall||!hole?66:44,b:course?$('dock').offsetHeight+(W<=1100?34:26):30,x:Math.min(54,W*.12)}; // clear of the buttons on top and the hole bar
+ const tall=W<H,pad={t:tall||!hole?66:44,b:course?(logging?Math.max(236,$('dock').offsetHeight):$('dock').offsetHeight)+(W<=1100?34:26):30,x:Math.min(54,W*.12)}; // clear of the buttons on top and the hole bar
  const a=-bearing*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
  const p=points.map(q=>{const m=maplibregl.MercatorCoordinate.fromLngLat(q);return[m.x*c-m.y*s,m.x*s+m.y*c]});
  const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);
@@ -200,6 +201,7 @@ function drawPlan(){
  const same=hole&&opened?.key===planKey();opened={key:hole?planKey():'',open:same?(tags.length?tags.map(m=>m.open):opened.open):[]};
  clearPlan();$('clubs').hidden=$('clubs-2').hidden=!hole;$('reset').hidden=true;drawSave();if(!hole){$('shots').textContent='';return}
  loadGround();
+ if(logging)return; // the shots of a round are on the map instead
  const key=planKey();plan=plans.get(key)||freshPlan(hole);
  if(plan.stale){replace(hole,plan);touch(key)}
  placePoints();measure();drawTees();sweepEnds();
@@ -1131,8 +1133,11 @@ function drawHoles(){
 // The area that takes a press around each hole number is 44 pixels wide, or less where numbers sit closer than that, so none covers another.
 function spaceHoles(){const at=marks.map(m=>map.project(m.getLngLat()));marks.forEach((m,i)=>{let d=60;at.forEach((q,j)=>{if(j!==i)d=Math.min(d,Math.hypot(q.x-at[i].x,q.y-at[i].y))});m.getElement().style.setProperty('--spare',Math.max(0,Math.min(8,(d-28)/2))+'px')})}
 map.on('moveend',spaceHoles);
+// While the shots of a round are on the map (shots.js), the plan steps aside: logging is {key,click,left}. Going to any other hole ends it.
+function leaveLog(){if(!logging||hole&&planKey()===logging.key)return;const l=logging;stopLog();l.left()}
+function stopLog(){logging=null;document.body.classList.remove('logging')}
 function pick(h,quiet,replace){ // replace: the address changes without a new step for the Back button
- const lost=document.activeElement?.closest('#holes,.hole,#whole');if(placing)stopPlacing();closeGreen();hole=h;sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
+ const lost=document.activeElement?.closest('#holes,.hole,#whole');if(placing)stopPlacing();closeGreen();hole=h;leaveLog();sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
  holeView=null;slope=SLOPE;slopeKey='';h&&artOn()?leaveArt():clearArt();drawBar();drawHoles();drawPlan();drawTopo();
  drawHint();if(h){fitHole(h);useLines(h)}
  else{drawArt();const s=course.sets[sub];fit(course.sets.length>1?s.holes.flatMap(x=>x.fit):corners(course.bbox))}
@@ -1182,7 +1187,7 @@ async function go(id,k=0,n,replace){
  if(terrainAt(null,c))tiers.file(`topo/${sceneOf(c)}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(t=>{if(me===loads){coarse=decodeTopo(t);if(!dense)map.getSource('topo').setData(coarse)}}).catch(()=>{if(me===loads)oops('The contour lines for this course did not load.',reopen)});
  try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});drawSlopes();
   fairways=g.features.filter(f=>f.properties.k==='fairway').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
-  if(hole&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}
+  if(hole&&!logging&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}
   drawArt();if(hole&&pressed?.key===planKey())pressGreen(pressed.p)}}catch{if(me===loads)oops('The outlines for this course did not load.',reopen)}
 }
 const place=()=>location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);
@@ -1195,6 +1200,15 @@ window.golfApp={
  rounds:{ // what rounds.js needs
   list:()=>courses.filter(c=>c.holes),load:async id=>{const c=courses.find(c=>c.id===id);if(!c)throw Error(`No course ${id}`);return loadCourse(c)},
   at:()=>course&&{id:course.id,set:sub},tee:(c,k)=>teeOf(c,k)?.id},
+ map,yards,
+ log:{ // what shots.js needs
+  async start(key,{click,left}){
+   const[id,s,n]=key.split('/');logging={key,click,left};document.body.classList.add('logging');
+   if(hole&&planKey()===key){drawPlan();sheet(false);fitHole(hole)}else await go(id,+s,n,true)},
+  stop(){stopLog();if(hole){drawPlan();fitHole(hole)}},
+  onGreen:p=>onGreen(p),plan:()=>{const p=savedAt(hole);return p&&{tee:p.tee,pts:targetsOf(p).map(t=>t.at)}},
+  clubs:()=>tiers.clubs?inBag().map(c=>c.club):[...NAMES],
+  lie:p=>{if(!features.length)return null;for(const k of['green','bunker','tee','fairway'])if(features.some(f=>f.properties.k===k&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(r=>inside(p,r))))return k;return'rough'}},
  name:k=>courses.find(c=>c.id===k.split('/')[0])?.name||'another course',
  openBag:()=>openBag(),
  at:()=>({key:course&&hole?planKey():'',id:course?.id,locked:!!hole&&!terrainAt(),sample:course?.sample?`${course.id}/0/${course.sample[0]}`:''}),
@@ -1241,7 +1255,7 @@ addEventListener('account-note',e=>{const{text,kind}=e.detail;$('sync-note').tex
 async function openRounds(){
  drawer(false);
  const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
- try{if(!window.golfRounds)await Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),load(el('script',{src:'rounds.js'}))])}catch{oops('Your rounds did not open. Check your connection.',openRounds);return}
+ try{if(!window.golfRounds)await Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),load(el('script',{src:'rounds.js'})),load(el('script',{src:'shots.js'}))])}catch{oops('Your rounds did not open. Check your connection.',openRounds);return}
  golfRounds.open();
 }
 $('my-rounds').hidden=!tiers.on.rounds;$('my-rounds').onclick=()=>{if(courses.length)openRounds()};
@@ -1311,7 +1325,7 @@ $('cards').onclick=()=>{keepCards=!keepCards;try{localStorage.setItem('cards',ke
 $('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aimed=null;drawRings();placeTags()};
 $('tee').onchange=e=>pickTee(e.target.value);
 addEventListener('keydown',e=>{if(e.key==='Escape'){stopPlacing();closeTree()}});
-map.on('click',e=>{if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
+map.on('click',e=>{if(logging){logging.click(e.lngLat.toArray());return}if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
  const tree=!placing&&treeUnder(e.point),was=treeTip?.key;closeTree();if(tree){if(tree.key!==was)openTree(tree);return}
  pressGreen(e.lngLat.toArray())});
 $('green-back').onclick=()=>closeGreen(true);$('green-on').onclick=()=>setSlopes(true);$('slopes').onclick=()=>setSlopes(!slopes.on);
