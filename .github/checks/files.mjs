@@ -9,7 +9,7 @@ process.chdir(fileURLToPath(new URL('../..',import.meta.url)));
 const problems=[];
 const check=(ok,message)=>{if(!ok)problems.push(message)};
 const json=path=>{try{return JSON.parse(readFileSync(path,'utf8'))}catch(e){problems.push(`${path}: ${e.message}`)}};
-const point=p=>Array.isArray(p)&&p.length===2&&p[0]>-123&&p[0]<-121&&p[1]>46.9&&p[1]<48;
+const point=p=>Array.isArray(p)&&p.length===2&&p[0]>-123&&p[0]<-121&&p[1]>46.7&&p[1]<48.35;
 
 // Scripts parse
 for(const file of['app.js','render.js','tilt.js','contour.js','account.js','sync.js','limits.js','tiers.js','cloud.js','rounds.js','shots.js','handicap.js','roundsync.js','offline.js','live.js','stats.js','detect.js','sw.js']){
@@ -84,7 +84,7 @@ if(!problems.length)for(const [path,text] of Object.entries(lists(courses))){
   check(text.length<100e3,`${path} is ${Math.round(text.length/1e3)} KB; keep it under 100 KB`);
 }
 if(!problems.length)for(const c of courses)problems.push(...terrainProblems(c));
-check(existsSync('img/county.jpg'),'img/county.jpg is missing');
+check(existsSync('img/region.jpg'),'img/region.jpg is missing');
 
 // GitHub refuses files over 100 MB, and a Pages site can be at most 1 GB. Fail early enough to act on it.
 let total=0;

@@ -7,7 +7,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `courses/<id>.json`: one file per course, with its holes, yardages and photo bounds, and its tees with their length, rating and place on every hole. This is the file to edit.
 - `states/<state>.json`: the short list the page opens with. `node tools/build.mjs` makes it from `courses/`, and the site checks fail if it is out of date.
 - `geo/`, `topo/`: course shapes and contour data
-- `img/`, `scene/`: aerial photos (NAIP, October 2023, 60 cm) and data for the rendered view
+- `img/`, `scene/`: aerial photos (NAIP, August to October 2023, 60 cm) and data for the rendered view
 - `topo/<id>-sample.json`, `scene/<id>-sample.png`: the terrain around the course's three `sample` holes, for people without Pro. `tools/build.mjs` makes these too. The app uses them once the `pro` switch is on.
 - `brand/`: the Dogleg logo, icons and link preview picture. The colors are at the top of the styles in `index.html`: emerald `#00573f`, orange `#de7348` ink `#06231a` and dusty blue `#3c5697`, then sand `#f0b83c` for cautions, favorites and the matching club, stake red `#d42f43` for trouble, sky `#bfcdf2` for the other clubs, and putting green `#3fbf7f`. The font is Archivo, wide and heavy for headings and distances.
 - `render.js`: draws a hole; `tilt.js`: the tilted 3D view, which lays that drawing over the raised ground and stands the trees up
@@ -68,7 +68,7 @@ This is ready for a paid tier, but nothing is locked: everything here is public.
 | `scene/<id>.json` | Water, paths, buildings and trees, partly from OpenStreetMap | Free |
 | `img/` | Aerial photos | Free |
 | `*-sample` files | Terrain around the sample holes, and only the broad shape of the land elsewhere | Free |
-| `topo/<id>.json`, `scene/<id>.png` | Contours and heights, from USGS elevation data only | Pro |
+| `topo/<id>.json`, `scene/<id>.png` | Contours and heights, from government lidar only | Pro |
 
 The site checks fail if anything else gets into the Pro files. The contours are cut off along an outline based on the course's OpenStreetMap shape. Ask the lawyer about that before charging.
 
@@ -112,4 +112,4 @@ node .github/checks/browser.mjs tilted   # just one part: desktop, phone, accoun
 
 ## Data credits
 
-Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP lidar. Course data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), Overture Maps Foundation. Tee names, lengths and ratings: [OpenGolfAPI](https://opengolfapi.org/attribution) (ODbL 1.0). Keep these credits visible on the map.
+Imagery: USGS / USDA NAIP. Elevation: USGS 3DEP lidar, and Puget Sound Lidar Consortium lidar through NOAA for a few courses the USGS data misses. Course data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), Overture Maps Foundation. Tee names, lengths and ratings: [OpenGolfAPI](https://opengolfapi.org/attribution) (ODbL 1.0). Keep these credits visible on the map.
