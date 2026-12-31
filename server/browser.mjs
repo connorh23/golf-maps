@@ -10,6 +10,7 @@ const [one, two] = readdirSync(join(root, 'courses')).map(f => JSON.parse(readFi
 const maps = Object.fromEntries([one, two].flatMap(c => [`topo/${c.id}.json`, `topo/${c.id}-sample.json`, `scene/${c.id}.json`, `scene/${c.id}.png`, `scene/${c.id}-sample.png`]).map(f => [f, join(root, f)]));
 const PORT = 8797, local = await start({ port: PORT, maps }), sign = signer(local.home), proxy = process.env.HTTPS_PROXY;
 const browser = await (puppeteer.default ?? puppeteer).launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=localhost'] : [])] });
+const READY = { waitUntil: 'domcontentloaded' }; // every step then waits for what it needs, not for fonts from another site
 const problems = [], key = c => `${c.id}/0/`, holeOf = (c, n) => `#${c.id}-hole-${n}`;
 
 // Clerk's part: who is signed in is kept in this browser, and a token is signed when asked for.
@@ -25,7 +26,7 @@ async function device(name) {
   page.on('request', r => { const u = new URL(r.url()); if (/clerk/.test(u.hostname)) r.respond({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: u.pathname.includes('clerk-js') ? CLERK : '' }); else r.continue(); });
   const until = async (what, fn, ...a) => { try { await page.waitForFunction(fn, { timeout: 30000 }, ...a); } catch { throw Error(`${name}: timed out waiting for ${what}. Window: "${await page.$eval('#ask', e => e.textContent).catch(() => '')}", files: ${files.slice(-12)}`); } };
   return { page, files, until,
-    open: async (c, n) => { await page.goto(`${local.home}/${holeOf(c, n)}`); await until(`hole ${n}`, h => location.hash === h && document.querySelectorAll('.spot').length, holeOf(c, n)); await until('sign-in', () => !document.getElementById('account').hidden && tiers.account); },
+    open: async (c, n) => { await page.goto(`${local.home}/${holeOf(c, n)}`, READY); await until(`hole ${n}`, h => location.hash === h && document.querySelectorAll('.spot').length, holeOf(c, n)); await until('sign-in', () => !document.getElementById('account').hidden && tiers.account); },
     press: async t => { await until(`the button "${t}"`, t => [...document.querySelectorAll('#ask[open] button,#toast button')].some(b => b.textContent === t), t); await page.evaluate(t => [...document.querySelectorAll('#ask[open] button,#toast button')].find(b => b.textContent === t).click(), t); },
     click: id => page.$eval('#' + id, b => b.click()),
     plans: keys => until(`the plans ${keys}`, k => Object.keys(JSON.parse(localStorage.getItem('plans')) || {}).sort().join() === k, [...keys].sort().join()) };
@@ -37,7 +38,7 @@ try {
   const a = await device('First device');
   await a.open(one, 1); await a.until('heights on a sample hole', () => /plays like/.test(document.getElementById('shots').textContent));
   await a.click('sign-in'); await a.until('the favorite Clerk held', id => document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed') === 'true', two.id);
-  await a.click('save'); await server('the first plan', has([[one, 1]]));
+  await a.click('save'); await server('the first plan', has([[one, 1]])); await a.page.close(); // two maps drawn at once are slow without a graphics card
   console.log('✓ Saving to the account');
 
   const b = await device('Second device');
@@ -48,14 +49,14 @@ try {
   console.log('✓ One course at a time on two devices');
 
   await b.open(two, 5); await b.until('the free plan', () => tiers.tier === 'free');
-  await b.click('art'); await b.press('Upgrade to Pro'); await Promise.all([b.page.waitForNavigation(), b.press('Pretend to pay')]);
+  await b.click('art'); await b.press('Upgrade to Pro'); await Promise.all([b.page.waitForNavigation(READY), b.press('Pretend to pay')]);
   await b.until('Pro', () => tiers.tier === 'pro' && !document.querySelector('[data-pro]') && /plays like/.test(document.getElementById('shots').textContent) && !location.search);
   for (const f of [`/topo/${two.id}.json`, `/scene/${two.id}.png`]) if (!b.files.includes('200 ' + f)) throw Error(`Pro did not load ${f}: ${b.files}`);
   await b.open(two, 5); await b.until('Pro after opening the app again', () => tiers.tier === 'pro' && /plays like/.test(document.getElementById('shots').textContent));
   if (a.files.some(f => /\.(json|png)$/.test(f) && !/-sample\.|scene\/.*json/.test(f) && !f.includes('/api/'))) throw Error(`Pro files were asked for without Pro: ${a.files}`);
   console.log('✓ Going Pro');
 
-  await b.click('my-data'); await b.press('Delete my account'); await Promise.all([b.page.waitForNavigation(), b.press('Delete my account')]); await b.plans([]); await server('nothing', h => !h.length);
+  await b.click('my-data'); await b.press('Delete my account'); await Promise.all([b.page.waitForNavigation(READY), b.press('Delete my account')]); await b.plans([]); await server('nothing', h => !h.length);
   console.log('✓ Deleting the account');
   const failed = [...a.files, ...b.files].filter(f => !/^(200|304)/.test(f) && !/^404 \/api\/items/.test(f)); if (failed.length) problems.push(`Requests that failed: ${failed}`);
 } catch (e) { problems.push(e.message, local.log().split('\n').filter(l => /error/i.test(l)).slice(-5).join('\n')); }

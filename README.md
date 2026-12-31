@@ -41,7 +41,7 @@ Everything about limits is **off**, so every visitor gets everything. The switch
 | `limits` | 3 saved plans for a guest, 18 for a free account | Real accounts |
 | `prompts` | Two small notes that suggest an account | Real accounts |
 | `data` | The Your data page, and a question about what to keep after signing out | Real accounts |
-| `pro` | Terrain and saved clubs for Pro only, and one course at a time for everyone else | Paid launch |
+| `pro` | Terrain and saved clubs for Pro only (everyone sees the club arcs, at usual distances), and one course at a time for everyone else | Paid launch |
 
 To try them, open the site with `?try=guest`, `?try=free` or `?try=pro`. A trial run uses pretend data and a pretend account that stay in the tab. It stops working once `pro` is on.
 

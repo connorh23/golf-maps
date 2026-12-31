@@ -147,14 +147,18 @@ async function tiers(){
   const at=async(c,n)=>{await page.evaluate(h=>{location.hash=h},holeOf(c,n));await until(`hole ${n}`,key=>golfApp.at().key===key&&document.querySelectorAll('.spot').length,`${c.id}/0/${n}`)};
   const save=()=>page.$eval('#save',b=>b.click()),asks=(what,text)=>until(what,t=>document.querySelector('#ask[open]')?.textContent.includes(t),text);
   const shots=()=>page.$eval('#shots',e=>e.textContent);
+  const arcs=async who=>{await page.focus('.spot:not(.tee)');await page.keyboard.press('ArrowRight');await until(`club arcs for ${who}`,()=>{const t=[...document.querySelectorAll('.arc-tag')].map(e=>e.textContent);return t.length>1&&t.every(t=>/^[A-Z\d].* \d+$/.test(t))})};
   await page.goto(`${base}?try=guest${holeOf(two[0],1)}`);
   await until('heights on a sample hole',()=>/plays like/.test(document.getElementById('shots').textContent));
   if(/iron|wood|wedge|hybrid|Driver,/.test(await shots()))throw Error(`Limits: a guest is shown a club: ${await shots()}`);
+  await arcs('a guest');
   for(const n of[1,2,3]){await at(two[0],n);await save();await count(n)}
   await at(two[0],4);
   if(/plays like|hill/.test(await shots())||await page.$eval('#art',b=>b.getAttribute('aria-pressed')==='true'||b.dataset.pro!=='terrain'))throw Error('Limits: a guest gets terrain on a locked hole');
+  await arcs('a guest on a locked hole');
   await save();await asks('the sign-up window at a 4th plan','free account');
   await press('Create a free account');await press('Pretend to sign in');await count(4);
+  await arcs('a free account');
   await at(two[1],1);await save();await asks('the second-course window',two[0].name);
   await press('Cancel');await count(4);
   await save();await press('Delete the 4 old plans');await press('Delete and save');await count(1);
@@ -162,6 +166,7 @@ async function tiers(){
   const locked=files.filter(f=>!f.includes('-sample.'));if(locked.length)throw Error(`Limits: Pro files were loaded without Pro: ${locked}`);
   await save();await press('Upgrade to Pro');await press('Pretend to pay');await count(5);
   await until('Pro to open the terrain and clubs',()=>!document.querySelector('[data-pro]')&&/plays like \d+ yds, [A-Z\d]/.test(document.getElementById('shots').textContent));
+  await arcs('Pro');
   if(!files.some(f=>f.endsWith(`/scene/${two[1].id}.png`)))throw Error('Limits: Pro did not load the full terrain');
   await page.$eval('#my-data',b=>b.click());await asks('the Your data page',"Trial player");
   await press('Delete my account');await Promise.all([page.waitForNavigation(),press('Delete my account')]);await count(0);
@@ -203,7 +208,7 @@ async function safety(){
  await press('#save');await until('the plan to be saved',()=>document.getElementById('save').textContent.includes('Saved'));
  await press('#unplan');await until('the plan to be deleted',()=>!Object.keys(JSON.parse(localStorage.getItem('plans'))).length&&document.getElementById('plan-note').value==='');
  await undo();await until('Undo to bring a deleted plan back',()=>Object.keys(JSON.parse(localStorage.getItem('plans'))).length===1&&document.getElementById('plan-note').value==='Miss left'&&document.getElementById('save').textContent.includes('Saved'));await same('its shots',long);
- await page.waitForFunction(()=>!localStorage.getItem('drafts'),{timeout:5000}).catch(()=>{throw Error('Safety: a saved plan is still kept as a draft')});
+ await page.waitForFunction(()=>!localStorage.getItem('drafts'),{timeout:30000,polling:100}).catch(async()=>{throw Error(`Safety: a saved plan is still kept as a draft: ${await page.evaluate(()=>localStorage.getItem('drafts'))}`)}); // looks on a timer, because the frames other waits count can stall on a slow machine
  await page.evaluate(()=>localStorage.clear());await page.close();
  console.log('✓ Safety');
 }
