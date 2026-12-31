@@ -9,7 +9,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `geo/`, `topo/`: course shapes and contour data
 - `img/`, `scene/`: aerial photos (NAIP, October 2023, 60 cm) and data for the rendered view
 - `topo/<id>-sample.json`, `scene/<id>-sample.png`: the terrain around the course's three `sample` holes, for people without Pro. `tools/build.mjs` makes these too. The app uses them once the `pro` switch is on.
-- `brand/`: the Dogleg logo, icons and link preview picture. The colors are at the top of the styles in `index.html`: emerald `#00573f`, orange `#de7348` and ink `#06231a`, with blue `#3c5697` in the logo. The font is Archivo.
+- `brand/`: the Dogleg logo, icons and link preview picture. The colors are at the top of the styles in `index.html`: emerald `#00573f`, orange `#de7348` ink `#06231a` and dusty blue `#3c5697`, then sand `#f0b83c` for cautions, favorites and the matching club, stake red `#d42f43` for trouble, sky `#bfcdf2` for the other clubs, and putting green `#3fbf7f`. The font is Archivo, wide and heavy for headings and distances.
 - `render.js`: draws a hole; `tilt.js`: the tilted 3D view, which lays that drawing over the raised ground and stands the trees up
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
 - `limits.js`: what guests, free accounts and Pro get, and the switches that turn it on
