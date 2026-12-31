@@ -24,7 +24,7 @@ async function device(name) {
   const files = []; page.on('response', r => { const p = new URL(r.url()).pathname; if (/^\/(topo|scene|api)\//.test(p)) files.push(`${r.status()} ${p}`); });
   await page.exposeFunction('clerkToken', id => sign(id)); await page.setRequestInterception(true);
   page.on('request', r => { const u = new URL(r.url()); if (/clerk/.test(u.hostname)) r.respond({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: u.pathname.includes('clerk-js') ? CLERK : '' }); else r.continue(); });
-  const until = async (what, fn, ...a) => { try { await page.waitForFunction(fn, { timeout: 30000 }, ...a); } catch { throw Error(`${name}: timed out waiting for ${what}. Window: "${await page.$eval('#ask', e => e.textContent).catch(() => '')}", files: ${files.slice(-12)}`); } };
+  const until = async (what, fn, ...a) => { try { await page.waitForFunction(fn, { timeout: 30000, polling: 100 }, ...a); } catch { throw Error(`${name}: timed out waiting for ${what}. Window: "${await page.$eval('#ask', e => e.textContent).catch(() => '')}", files: ${files.slice(-12)}`); } };
   return { page, files, until,
     open: async (c, n) => { await page.goto(`${local.home}/${holeOf(c, n)}`, READY); await until(`hole ${n}`, h => location.hash === h && document.querySelectorAll('.spot').length, holeOf(c, n)); await until('sign-in', () => !document.getElementById('account').hidden && tiers.account); },
     press: async t => { await until(`the button "${t}"`, t => [...document.querySelectorAll('#ask[open] button,#toast button')].some(b => b.textContent === t), t); await page.evaluate(t => [...document.querySelectorAll('#ask[open] button,#toast button')].find(b => b.textContent === t).click(), t); },
