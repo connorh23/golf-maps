@@ -79,7 +79,7 @@ let user=null,store=null,busy=false,again=false,timer=0,limit=LIMIT,left='',last
 const readBase=()=>{const b=json('synced');return b?.user===user?b.items||{}:{}};
 const saveBase=items=>localStorage.setItem('synced',JSON.stringify({user,items}));
 const say=(text,kind)=>dispatchEvent(new CustomEvent('account-note',{detail:{text,kind}}));
-const changed=()=>{const L=readLocal(),B=readBase();return[...new Set([...Object.keys(L),...Object.keys(B)])].filter(k=>L[k]!==B[k]).map(k=>k+'='+L[k]).sort().join('\n')};
+const changed=(L=readLocal())=>{const B=readBase();return[...new Set([...Object.keys(L),...Object.keys(B)])].filter(k=>L[k]!==B[k]).map(k=>k+'='+L[k]).sort().join('\n')};
 
 async function sync(){
  if(!user)return;if(busy){again=true;return}
@@ -104,7 +104,7 @@ async function sync(){
   for(const k of refused)delete f.send[k]; // over a limit: these stay in this browser only
   for(const[k,v]of Object.entries(f.send))if(v===null)delete base[k];else base[k]=v;
   saveBase(base);last=Date.now();
-  const n=f.left.length;left=changed();
+  const n=f.left.length;left=changed(now); // as it was before sending: what was saved since then still has to go
   say(n?`Your account is full. ${n===1?'1 change is':n+' changes are'} saved only in this browser. Delete plans you no longer need to make room.`:refused.length?`${refused.length===1?'1 plan is':refused.length+' plans are'} saved only in this browser.`:'',n?'full':'refused');
   if(refused.length)dispatchEvent(new CustomEvent('account-refused',{detail:refused.map(k=>k.slice(5))}));
  }catch(e){console.warn('Saving to the account failed.',e);if(user===me){say('Your account can\u2019t be reached. Changes are saved in this browser and will be sent later.','offline');timer=setTimeout(sync,60000)}}

@@ -14,11 +14,11 @@ function account(max=8192){
   return a;
 }
 function browser(){
-  const kept=new Map(),notes=[];
+  const kept=new Map(),notes=[],clicks=[];
   const localStorage={getItem:k=>kept.has(k)?kept.get(k):null,setItem:(k,v)=>void kept.set(k,String(v)),removeItem:k=>void kept.delete(k)};
-  const box={localStorage,TextEncoder,setTimeout,clearTimeout,console:{warn(){}},document:{addEventListener(){},hidden:false},addEventListener(){},CustomEvent:class{constructor(type,o){this.type=type;this.detail=o?.detail}},dispatchEvent:e=>{if(e.type==='account-note')notes.push(e.detail.text)}};
+  const box={localStorage,TextEncoder,setTimeout,clearTimeout,console:{warn(){}},document:{addEventListener(){},hidden:false},addEventListener(type,f){if(type==='click')clicks.push(f)},CustomEvent:class{constructor(type,o){this.type=type;this.detail=o?.detail}},dispatchEvent:e=>{if(e.type==='account-note')notes.push(e.detail.text)}};
   box.window=box;vm.runInNewContext(code,box);
-  const b={notes,clear:()=>box.accountSync.clear(),get:k=>JSON.parse(kept.get(k)??'null'),set:(k,v)=>kept.set(k,JSON.stringify(v)),
+  const b={notes,click:()=>clicks.forEach(f=>f()),start:(id,store)=>box.accountSync.start(id,store),stop:()=>box.accountSync.stop(),clear:()=>box.accountSync.clear(),get:k=>JSON.parse(kept.get(k)??'null'),set:(k,v)=>kept.set(k,JSON.stringify(v)),
     async sync(id,store){box.accountSync.stop();box.accountSync.start(id,store);await wait(15);box.accountSync.stop()}};
   return b;
 }
@@ -57,6 +57,10 @@ export async function syncProblems(){
   const saved=structuredClone(store.data);A.clear();await A.sync('u1',store);
   is('emptying a browser and signing in again deletes nothing from the account',store.data,saved);
   is('and brings everything back',A.get('plans')?.['x/0/3'].note,'newer');
+
+  const slow=account(),E=browser(),{patch}=slow;slow.patch=async p=>{await wait(60);return patch(p)}; // a plan saved while an earlier change is on its way
+  E.set('favorites',{x:{on:true,at:1}});E.start('u4',slow);await wait(20);E.set('plans',{'x/0/1':plan('saved meanwhile')});E.click();await wait(1500);E.stop();
+  is('a plan saved while something else is being sent gets sent too',Object.keys(slow.data.plan?.x??{}),['0/1']);
 
   for(const max of[8192,7000]){
     const full=account(max),D=browser(),many={};for(let i=1;i<=120;i++)many[`the-golf-club-at-newcastle/0/${i}`]=plan('n'.repeat(80),1.7e12+i*1000);
