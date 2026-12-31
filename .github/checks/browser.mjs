@@ -31,6 +31,7 @@ const FAKE_CLERK=`window.Clerk={load:async o=>{Clerk.options=o},addListener:f=>{
 const proxy=process.env.HTTPS_PROXY;
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH??'/usr/bin/google-chrome',args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(proxy?[`--proxy-server=${proxy}`]:[])]});
 const problems=[];
+// Every wait looks ten times a second (polling:100). The usual way, once for each drawn frame, can miss things: without a graphics card, Chrome sometimes stops drawing for a while.
 const READY={waitUntil:'domcontentloaded'}; // every step then waits for what it needs, not for fonts from another site
 async function visit(size,label){
   const page=await browser.newPage();
@@ -40,7 +41,7 @@ async function visit(size,label){
   const files=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/courses/'))files.push(p)});
   page.on('requestfailed',r=>{if(r.failure()?.errorText!=='net::ERR_ABORTED')problems.push(`${label}: ${r.url()} ${r.failure()?.errorText}`)});
   const until=async(what,fn,...args)=>{
-    try{await page.waitForFunction(fn,{timeout:45000},...args)}
+    try{await page.waitForFunction(fn,{timeout:45000,polling:100},...args)}
     catch{throw Error(`${label}: timed out waiting for ${what}. Page status: "${await page.$eval('#load',e=>e.hidden?'':e.textContent).catch(()=>'')}"`)}
   };
   const loaded=()=>document.getElementById('load').hidden;
@@ -96,8 +97,22 @@ async function visit(size,label){
   // A drive from these tees has tall trees right in front of it.
   await page.goto(`${base}#jackson-park-golf-course-hole-5`,READY);
   await until('the red outline and warning about trees in the way of a shot',()=>golfApp.at().key==='jackson-park-golf-course/0/5'&&document.querySelector('.yds.bad .brief')&&/in the way/.test(document.getElementById('shots').textContent));
+  if(!await page.evaluate(()=>[...document.querySelectorAll('.yds')].every(e=>e.querySelector('.brief .num').textContent===/(\d+) yards/.exec(e.getAttribute('aria-label'))[1])))throw Error(`${label}: a small shot card does not show the actual distance`);
   await page.$eval('.yds.bad',b=>b.click());
   await until('the scorecard a pressed shot card opens into',()=>/ ft trees? in the way$/.test(document.querySelector('.yds.open .strip.hit')?.textContent)&&document.querySelectorAll('.yds.open').length===1);
+  // Bent a little more at a time, the drive comes to pass just over a tree.
+  await page.$eval('.yds.open',b=>b.click());
+  const free=()=>page.evaluate(()=>golfApp.trees().find(t=>t.clear&&document.elementFromPoint(t.x,t.y)?.matches('canvas')));
+  await until('the map to stand still',()=>{const r=document.querySelector('.spot.green').getBoundingClientRect(),at=r.x+','+r.y,n=window.still?.at===at?window.still.n+1:0;window.still={at,n};return n>5});
+  let tree;for(let i=0;i<40&&!(tree=await free());i++)await page.$eval('.bend',b=>{b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))});
+  if(!tree)throw Error(`${label}: no tree that a bent drive clears`);
+  await page.mouse.click(tree.x,tree.y);
+  await until('the note about a cleared tree',()=>/^\d+ ft tree.*clears it by about \d+ ft/.test(document.querySelector('.tree-tip')?.textContent));
+  await page.$eval('.tree-tip .dim',b=>b.click());
+  await until('its circle to dim',()=>document.querySelector('.tree-tip .dim').textContent==='Brighten circle'&&JSON.parse(localStorage.getItem('dimmed')).length===1);
+  await page.$eval('.tree-tip .shut',b=>b.click());
+  await page.evaluate(()=>localStorage.removeItem('dimmed')); // the next window starts with every circle bright
+  if(await page.$('.tree-tip'))throw Error(`${label}: the note about a tree does not close`);
   await page.$eval('#cards',b=>b.click());
   await until('every shot card open',()=>document.querySelectorAll('.yds.open').length===document.querySelectorAll('.yds').length);
   await page.reload(READY);
@@ -116,23 +131,23 @@ async function account(){
     if(hostname===CLERK_HOST)r.respond({contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:pathname.includes('clerk-js')?FAKE_CLERK:''});
     else r.continue(/\/(account|limits)\.js$/.test(pathname)?{headers:{...r.headers(),'x-fake-clerk':'1'}}:{});
   });
-  const shown=id=>page.waitForFunction(id=>document.getElementById(id)?.offsetParent,{timeout:20000},id).catch(()=>{throw Error(`Account: #${id} did not show`)});
+  const shown=id=>page.waitForFunction(id=>document.getElementById(id)?.offsetParent,{timeout:20000,polling:100},id).catch(()=>{throw Error(`Account: #${id} did not show`)});
   await page.goto(base,READY);
   await shown('sign-in');
   if(await page.evaluate(()=>Clerk.options.afterSignOutUrl)!=='/golf-maps/')throw Error('Account: signing out leaves the site');
   await page.$eval('#sign-in',b=>b.click());
   await shown('user');
-  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:20000},course.id).catch(()=>{throw Error('Account: a favorite in the account did not show')});
+  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:20000,polling:100},course.id).catch(()=>{throw Error('Account: a favorite in the account did not show')});
   await page.$eval('#list .star[aria-pressed=false]',b=>b.click());
-  await page.waitForFunction(()=>Object.keys(Clerk.sent?.fav??{}).length===1,{timeout:20000}).catch(()=>{throw Error('Account: a new favorite was not saved to the account')});
+  await page.waitForFunction(()=>Object.keys(Clerk.sent?.fav??{}).length===1,{timeout:20000,polling:100}).catch(()=>{throw Error('Account: a new favorite was not saved to the account')});
   await page.evaluate(()=>Clerk.tell({user:null}));
   await shown('sign-in');
-  await page.waitForFunction(()=>/signed out/.test(document.querySelector('#ask[open]')?.textContent),{timeout:20000}).catch(()=>{throw Error('Account: signing out did not ask what to keep')});
+  await page.waitForFunction(()=>/signed out/.test(document.querySelector('#ask[open]')?.textContent),{timeout:20000,polling:100}).catch(()=>{throw Error('Account: signing out did not ask what to keep')});
   await Promise.all([page.waitForNavigation(READY),page.evaluate(()=>[...document.querySelectorAll('#ask button')].find(b=>b.textContent.startsWith('Remove')).click())]);
   await shown('sign-in');
   if(await page.evaluate(()=>['favorites','plans','bag','synced'].some(k=>localStorage.getItem(k))))throw Error('Account: things were left behind after signing out');
   await page.$eval('#sign-in',b=>b.click());
-  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:20000},course.id).catch(()=>{throw Error('Account: signing in again did not bring the favorite back')});
+  await page.waitForFunction(id=>document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed')==='true',{timeout:20000,polling:100},course.id).catch(()=>{throw Error('Account: signing in again did not bring the favorite back')});
   await page.close();
   console.log('✓ Account');
 }
@@ -144,7 +159,7 @@ async function tiers(){
   await page.evaluateOnNewDocument(()=>{window.NOTES=[];let was='';new MutationObserver(()=>{const t=document.getElementById('toast')?.textContent||'';if(t!==was)NOTES.push([Math.round(performance.now()),was=t])}).observe(document,{childList:true,subtree:true})});
   const files=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(/\/(topo\/.*|scene\/.*\.png)$/.test(p))files.push(p)});
   const two=courses.filter(c=>c.sample&&c.sets[0].holes.length>=9&&c.sample.join()==='1,2,3').slice(0,2),holeOf=(c,n)=>`#${c.id}-hole-${n}`;
-  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000},...a)}catch{throw Error(`Limits: timed out waiting for ${what}. Window: "${await page.$eval('#ask',e=>e.textContent).catch(()=>'')}" Notes so far: ${await page.evaluate(()=>JSON.stringify([NOTES,golfApp.at(),localStorage.getItem('lockTold'),Math.round(performance.now())])).catch(()=>'')}`)}};
+  const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000,polling:100},...a)}catch{throw Error(`Limits: timed out waiting for ${what}. Window: "${await page.$eval('#ask',e=>e.textContent).catch(()=>'')}" Notes so far: ${await page.evaluate(()=>JSON.stringify([NOTES,golfApp.at(),localStorage.getItem('lockTold'),Math.round(performance.now())])).catch(()=>'')}`)}};
   const press=text=>page.evaluate(t=>{const b=[...document.querySelectorAll('#ask[open] button'),...document.querySelectorAll('#toast button')].find(b=>b.textContent===t);if(!b)throw Error(`Limits: no button "${t}"`);b.click()},text);
   const count=n=>until(`${n} saved plans`,n=>Object.keys(JSON.parse(localStorage.getItem('plans'))||{}).length===n,n);
   const at=async(c,n)=>{await page.evaluate(h=>{location.hash=h},holeOf(c,n));await until(`hole ${n}`,key=>golfApp.at().key===key&&document.querySelectorAll('.spot').length,`${c.id}/0/${n}`)};
@@ -185,7 +200,7 @@ async function tiers(){
 async function safety(){
  const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
  page.on('pageerror',e=>problems.push(`Safety: ${e.message}`));
- const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000},...a)}catch{throw Error(`Safety: timed out waiting for ${what}`)}};
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000,polling:100},...a)}catch{throw Error(`Safety: timed out waiting for ${what}`)}};
  const shots=()=>page.$eval('#shots',e=>e.textContent),press=s=>page.$eval(s,b=>b.click()),undo=()=>page.evaluate(()=>[...document.querySelectorAll('#toast button')].find(b=>b.textContent==='Undo').click());
  const same=(what,text)=>until(what,t=>document.getElementById('shots').textContent===t,text),at=(what,hash)=>until(what,h=>location.hash===h&&document.getElementById('load').hidden,hash);
  const id='druids-glen',on=n=>until(`hole ${n}`,k=>golfApp.at().key===k&&/plays like/.test(document.getElementById('shots').textContent),`${id}/0/${n}`);
@@ -223,7 +238,7 @@ async function ease(){
  const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
  let broken=null;page.on('pageerror',e=>{if(!broken)problems.push(`Ease: ${e.message}`)});
  await page.setRequestInterception(true);page.on('request',r=>broken?.test(r.url())?r.abort():r.continue());
- const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000},...a)}catch{throw Error(`Ease: timed out waiting for ${what}`)}};
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:30000,polling:100},...a)}catch{throw Error(`Ease: timed out waiting for ${what}`)}};
  const must=async(what,fn,...a)=>{if(!await page.evaluate(fn,...a))throw Error(`Ease: ${what}`)},press=s=>page.$eval(s,b=>b.click());
  const again=()=>page.evaluate(()=>[...document.querySelectorAll('#toast button,#load button')].find(b=>b.textContent==='Try again').click());
  broken=/maplibre-gl\.js/;await page.goto(base,READY);await until('the note that the map could not start',()=>/could not start/.test(document.getElementById('load').textContent)&&document.querySelector('#load button'));
@@ -243,7 +258,7 @@ async function ease(){
  await press('#hint-done');await page.reload(READY);await until('hole 2 after a reload',()=>golfApp.at().key==='druids-glen/0/2'&&document.querySelectorAll('.yds').length);await must('the hint came back after it was closed',()=>document.getElementById('hint').hidden);
  await page.evaluate(()=>document.querySelectorAll('.yds:not(.open)').forEach(e=>e.click()));
  await until('open shot cards to be clear of the buttons and edges',()=>{const o=[...document.querySelectorAll('#menu,#layers,#bar')].map(e=>e.getBoundingClientRect());return[...document.querySelectorAll('.yds.open')].map(e=>e.getBoundingClientRect()).every(r=>r.left>=0&&r.right<=innerWidth&&!o.some(q=>q.left<r.right-3&&q.right>r.left+3&&q.top<r.bottom-3&&q.bottom>r.top+3))});
- await until('the map to stand still',()=>{const r=document.querySelector('.spot.green').getBoundingClientRect(),at=r.x+','+r.y,n=window.still?.at===at?window.still.n+1:0;window.still={at,n};return n>20});
+ await until('the map to stand still',()=>{const r=document.querySelector('.spot.green').getBoundingClientRect(),at=r.x+','+r.y,n=window.still?.at===at?window.still.n+1:0;window.still={at,n};return n>5});
  await page.tap('.spot.green');await until('the green a tap zooms in on, with its slope',()=>document.body.classList.contains('on-green')&&/downhill.*\d+%/.test(document.getElementById('green-text').textContent));
  await press('#slopes');await must('the slope lines do not turn off',()=>/off/.test(document.getElementById('green-text').textContent)&&localStorage.getItem('slopes')==='off');await press('#green-on');await must('the slope lines do not turn on again',()=>document.getElementById('slopes').getAttribute('aria-pressed')==='true');
  await press('#green-back');await until('the hole after its green',()=>document.getElementById('green-bar').hidden&&!document.body.classList.contains('on-green')&&[...document.querySelectorAll('.yds')].some(e=>e.offsetParent));

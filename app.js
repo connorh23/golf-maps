@@ -190,7 +190,7 @@ const planKey=()=>course.id+'/'+sub+'/'+hole.n;
 function freshPlan(h){const s=savedAt(h);if(s)return{tee:startOf(h,s.tee),pts:targetsOf(s),note:s.note||'',moved:false};const tee=teeSpot(h);return{tee,pts:[...startPoints(h,tee),h.green].map(at=>({at,shape:null})),note:'',moved:false}}
 // A new driver distance places the points short of the green again. Points that were added or taken away stay so.
 function replace(h,p){const f=startPoints(h,p.tee),n=p.pts.length-1;if(n)f.slice(0,n===f.length?n:1).forEach((at,i)=>p.pts[i].at=at);p.stale=false}
-function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();map.getSource('trees').setData(empty);map.getSource('leash').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
+function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();closeTree();marked=[];map.getSource('trees').setData(empty);map.getSource('leash').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
 let opened=null; // which cards were open, so drawing the same hole again, as when its outlines arrive, does not close them
 function drawPlan(){
  const same=hole&&opened?.key===planKey();opened={key:hole?planKey():'',open:same?(tags.length?tags.map(m=>m.open):opened.open):[]};
@@ -297,36 +297,65 @@ const RISE={Driver:.116,'Mini driver':.118,'2 wood':.12,'3 wood':.122,'4 wood':.
 const FLIGHT=[0,.162,.341,.53,.712,.871,.976,.988,.861,.542,0],NEAR_MISS=15; // height at each tenth of the shot, as a share of the highest point; feet of clearance that still count as close
 const ballHeight=(club,yds,u)=>{const i=Math.min(9,Math.floor(u*10));return yds*3*(RISE[club]??.24)*(FLIGHT[i]+(FLIGHT[i+1]-FLIGHT[i])*(u*10-i))}; // feet above a level line to the target
 // A shaped shot covers everything between its aim line and its curve, since a ball that curves less than planned comes down in between.
-// The trees under a shot that the ball hits or only just clears: [{at, r: crown radius in m, h: height in ft, gap: feet between ball and tree, below 0 for a hit}], nearest the start first.
+// The trees under a shot that the ball hits or only just clears: [{at, r: crown radius in m, h: height in ft, gap: feet between ball and tree, below 0 for a hit, yds: how far along the shot, key: its name in `dimmed`}], nearest the start first.
 function treesUnder(l){
  const s=ground?.id===course?.id&&ground.s;if(!s||l.up===null||l.d<20)return[];
  const xy=p=>[(p[0]-s.w)*s.kx,(s.n-p[1])*s.ky],[ax,ay]=xy(l.a),[bx,by]=xy(l.b),X=bx-ax,Y=by-ay,L=Math.hypot(X,Y),n=Math.ceil(l.d/1.5),sh=l.t.shape,z0=heightAt(l.a),path=[];
  const[ex,ey]=sh?endAt(sh,1):[1,0];
- for(let i=0;i<=n;i++){const u=i/n;if(u*l.d<10)continue;const[x,y]=xy(sh?offAim(l.a,l.b,sh,u*ex,ey*u**LATE):along(l.a,l.b,l.d*u));const[X0,Y0]=sh?xy(offAim(l.a,l.b,sh,u*straightShare(sh),0)):[x,y];path.push([x,y,z0+l.up*u**1.5+ballHeight(l.club,l.d,u),X0-x,Y0-y])}
+ for(let i=0;i<=n;i++){const u=i/n;if(u*l.d<10)continue;const[x,y]=xy(sh?offAim(l.a,l.b,sh,u*ex,ey*u**LATE):along(l.a,l.b,l.d*u));const[X0,Y0]=sh?xy(offAim(l.a,l.b,sh,u*straightShare(sh),0)):[x,y];path.push([x,y,z0+l.up*u**1.5+ballHeight(l.club,l.d,u),X0-x,Y0-y,u*l.d])}
  const wide=L*(sh?Math.abs(ey)*straightShare(sh):0)+7,far=L*(sh?straightShare(sh):1)+7,found=[];
  for(const[x,y,h]of s.T){
   const f=((x-ax)*X+(y-ay)*Y)/L,e=Math.abs((x-ax)*Y-(y-ay)*X)/L;if(e>wide||f<0||f>far)continue;
   const r=Math.min(6.2,1.7+h*.16);let gap=1e9,at=0,top;
   for(let i=0;i<path.length;i++){const q=path[i],w=q[3]*q[3]+q[4]*q[4],k=w?Math.max(0,Math.min(1,((x-q[0])*q[3]+(y-q[1])*q[4])/w)):0,d=Math.hypot(q[0]+q[3]*k-x,q[1]+q[4]*k-y); // to the nearest point between curve and aim line
    if(d>=r)continue;top??=heightAt([s.w+x/s.kx,s.n-y/s.ky]);const g=q[2]-top-h*(1-.4*(d/r)**2)/.3048006096;if(g<gap){gap=g;at=i}}
-  if(gap<NEAR_MISS){const p=[s.w+x/s.kx,s.n-y/s.ky];if(!features.some(f=>['green','tee','bunker'].includes(f.properties.k)&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(g=>inside(p,g))))found.push({at:p,r,h:Math.round(h/.3048006096),gap,i:at})}
+  if(gap<NEAR_MISS){const p=[s.w+x/s.kx,s.n-y/s.ky];if(!features.some(f=>['green','tee','bunker'].includes(f.properties.k)&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(g=>inside(p,g))))found.push({at:p,r,h:Math.round(h/.3048006096),gap,i:at,yds:Math.round(path[at][5]),key:course.id+':'+p.map(v=>v.toFixed(6))})}
  }
  return found.sort((a,b)=>a.i-b.i);
 }
-// Lights them up on the map, red for a hit and amber for a close call. The card of the shot says so too.
+// Marks them on the map: a red glow for a hit, and a white dashed circle for one the ball clears. The card of the shot says so too.
+let marked=[],treeTip=null,dimmed=new Set();try{dimmed=new Set(JSON.parse(localStorage.getItem('dimmed'))||[])}catch{} // trees marked now; the open note about one; trees whose circle was dimmed, on this device
 function drawTrees(legs){
- const marks=[];
+ const all=new Map();
  for(const l of legs){
   l.trees=treesUnder(l);l.warn='';l.hit=false;const hit=l.trees.filter(t=>t.gap<0),est=ground?.s.est>2?'about ':'';
-  for(const t of l.trees)marks.push({type:'Feature',properties:{k:t.gap<0?'hit':'close'},geometry:{type:'Polygon',coordinates:[Array.from({length:25},(_,i)=>{const a=i%24*Math.PI/12,r=(t.r+.6)/ground.s.kx;return[t.at[0]+Math.cos(a)*r,t.at[1]+Math.sin(a)*r*ground.s.kx/ground.s.ky]})]}});
+  for(const t of l.trees)if(!(all.get(t.key)?.gap<=t.gap))all.set(t.key,{...t,club:tiers.clubs&&l.club});
   if(!l.trees.length)continue;
   const low=l.trees.reduce((a,b)=>b.gap<a.gap?b:a);
   l.warn=hit.length?`${est}${Math.max(...hit.map(t=>t.h))} ft tree${hit.length>1?'s':''} in the way`:`clears ${l.trees.length>1?'trees':'a tree'} by ${est}${Math.round(low.gap)} ft`;
   l.hit=!!hit.length;
  }
- map.getSource('trees').setData({type:'FeatureCollection',features:marks});
+ marked=[...all.values()];markTrees();
 }
-// The card beside a target. Closed, it shows the club and how far the shot plays, an orange dot for a curve, and a red or amber outline for trees.
+// A circle fits its tree, but never gets too small to see or press: at least 13 pixels from middle to edge.
+const treeRing=t=>t.gap<0?t.r+.6:Math.max(t.r+1,13*perPx()*.3048006096);
+function markTrees(){
+ map.getSource('trees').setData({type:'FeatureCollection',features:marked.map(t=>({type:'Feature',properties:{k:t.gap<0?'hit':dimmed.has(t.key)?'dim':'clear'},geometry:{type:'Polygon',coordinates:[Array.from({length:49},(_,i)=>{const a=i%48*Math.PI/24,r=treeRing(t)/ground.s.kx;return[t.at[0]+Math.cos(a)*r,t.at[1]+Math.sin(a)*r*ground.s.kx/ground.s.ky]})]}}))});
+ if(treeTip){const t=marked.find(t=>t.key===treeTip.key);t?fillTreeTip(t):closeTree()}
+}
+// The marked tree at a point on the screen, with a little room for fingers around small ones.
+function treeUnder(p){
+ let best=null,near=1e9;const m=perPx()*.3048006096;
+ for(const t of marked){const q=map.project(t.at),d=Math.hypot(q.x-p.x,q.y-p.y);if(d<Math.max(phone.matches?16:9,treeRing(t)/m)&&d<near){near=d;best=t}}
+ return best;
+}
+// Pressing a marked tree opens a note about it, where its circle can be dimmed.
+function openTree(t){
+ closeTree();const e=el('div',{className:'tree-tip',role:'group'});for(const n of['mousedown','touchstart','click','dblclick'])e.addEventListener(n,x=>x.stopPropagation(),{passive:true});
+ const under=map.project(t.at).y<250;treeTip={key:t.key,under,m:new maplibregl.Marker({element:e,anchor:under?'top':'bottom'}).setLngLat(t.at).addTo(map)};e.setAttribute('aria-label','Tree');fillTreeTip(t);
+}
+function fillTreeTip(t){
+ const e=treeTip.m.getElement(),far=treeRing(t)/(perPx()*.3048006096)+7;treeTip.m.setOffset([0,treeTip.under?far:-far]);
+ const gap=Math.max(1,Math.round(Math.abs(t.gap))),off=dimmed.has(t.key),held=e.contains(document.activeElement)&&document.activeElement.className;
+ const dim=el('button',{type:'button',className:'dim',textContent:off?'Brighten circle':'Dim circle'}),shut=el('button',{type:'button',className:'shut',textContent:'Close'});
+ dim.onclick=()=>{off?dimmed.delete(t.key):dimmed.add(t.key);try{localStorage.setItem('dimmed',JSON.stringify([...dimmed].slice(-400)))}catch{}markTrees()};shut.onclick=closeTree;
+ e.replaceChildren(el('b',{},`${t.h} ft tree`),el('span',{},t.gap<0?`The ball is about ${gap} ft too low`:`The ball clears it by about ${gap} ft`),el('span',{},`${t.yds} yds into the ${t.club?t.club[0].toLowerCase()+t.club.slice(1)+' ':''}shot`),
+  ...(ground.s.est>2?[el('span',{},'Tree height is a guess from the photo')]:[]),el('div',{},...(t.gap<0?[]:[dim]),shut));
+ e.classList.toggle('hit',t.gap<0);if(held)e.querySelector('.'+held)?.focus({preventScroll:true});
+}
+function closeTree(){treeTip?.m.remove();treeTip=null}
+map.on('zoomend',()=>{if(marked.length)markTrees()});
+// The card beside a target. Closed, it shows the club and the actual distance, an orange dot for a curve, and a red or amber outline for trees.
 // An amber number is how far the shot plays past the longest club. Pressing the card opens a scorecard with a name for every number. The switch in the Layers menu keeps all cards open; each card can still be closed by hand.
 // A card finds its own place beside the target until it is dragged. Then its middle stays where it was dropped on the ground, kept as `card` on the point, with a line to the
 // target. Dropping it on its target, or Delete, lets it find its own place again.
@@ -357,7 +386,7 @@ function fillCard(m){
   const bend=curve&&strip('curve',curve);if(bend)bend.insertAdjacentHTML('afterbegin',CURVE);
   e.replaceChildren(...[span('head',club||'Shot'),span('cells',cell('Yards',`${l.d}`),...(l.up===null?[]:[cell([l.up<0?'Down':'Up',span('wide','hill')],`${Math.abs(l.up)} ft`)]),...(like?[cell('Plays like',`${l.plays}`,'like')]:[])),
    bend,l.past&&strip('close',l.past),l.warn&&strip(l.hit?'hit':'close',l.warn[0].toUpperCase()+l.warn.slice(1))].filter(Boolean));
- }else e.replaceChildren(span('brief',...(club?[club]:[]),span('num',club?`${like?l.plays:l.d}`:`${like?l.plays:l.d} yds`),...(l.past?[span('over',`+${l.over}`)]:[]),...(curve?[span('bent')]:[])));
+ }else e.replaceChildren(span('brief',...(club?[club]:[]),span('num',club?`${l.d}`:`${l.d} yds`),...(l.past?[span('over',`+${l.over}`)]:[]),...(curve?[span('bent')]:[])));
  e.classList.toggle('open',m.open);e.classList.toggle('bad',l.hit);e.classList.toggle('near',!!(l.warn||l.past)&&!l.hit);
  e.setAttribute('aria-expanded',m.open);
  e.setAttribute('aria-label',[club||'Shot',`${l.d} yards`,like&&`plays like ${l.plays}`,l.past,curve,l.warn].filter(Boolean).join(', '));
@@ -523,7 +552,7 @@ function startBend(e){
  for(const n of['mousemove','touchmove'])addEventListener(n,bendMove);for(const n of['mouseup','touchend','touchcancel','blur'])addEventListener(n,stopBend);
 }
 map.on('mousedown',startBend);map.on('touchstart',startBend);
-map.on('mousemove',e=>{map.getCanvas().style.cursor=!bending&&e.originalEvent.target===map.getCanvas()&&legUnder(e.point.x,e.point.y,9)?'grab':''});
+map.on('mousemove',e=>{map.getCanvas().style.cursor=!bending&&e.originalEvent.target===map.getCanvas()&&legUnder(e.point.x,e.point.y,9)?'grab':e.originalEvent.target===map.getCanvas()&&!placing&&treeUnder(e.point)?'pointer':''});
 // The save button, the note and what the hole card says about the plan.
 function drawSave(){
  const s=hole&&savedAt(hole),now=s&&plan&&!plan.moved;
@@ -768,7 +797,7 @@ function pressGreen(p){
  const g=greenAt(p);if(g)openGreen(g);
 }
 function openGreen(g){
- if(greenView===g)return;greenView=g;arriving=true;sheet(false);if(phone.matches)layersPanel(false);map.setMaxZoom(GREEN_ZOOM);document.body.classList.add('on-green');drawGreenBar();fitGreen();
+ if(greenView===g)return;closeTree();greenView=g;arriving=true;sheet(false);if(phone.matches)layersPanel(false);map.setMaxZoom(GREEN_ZOOM);document.body.classList.add('on-green');drawGreenBar();fitGreen();
 }
 function fitGreen(){
  arriving=true;map.resize();map.stop();const{center,zoom,bearing}=frame(greenView[0],map.getBearing(),GREEN_ZOOM);
@@ -1151,6 +1180,7 @@ window.golfApp={
  name:k=>courses.find(c=>c.id===k.split('/')[0])?.name||'another course',
  openBag:()=>openBag(),
  at:()=>({key:course&&hole?planKey():'',id:course?.id,locked:!!hole&&!terrainAt(),sample:course?.sample?`${course.id}/0/${course.sample[0]}`:''}),
+ trees:()=>marked.map(t=>{const q=map.project(t.at),b=map.getContainer().getBoundingClientRect();return{x:q.x+b.x,y:q.y+b.y,clear:t.gap>=0}}), // the marked trees on the screen, for the site checks
  sampleNames:()=>`holes ${course.sample.slice(0,-1).join(', ')} and ${course.sample.at(-1)}`,
  async open(k){const[id,s,n]=k.split('/');if(!hole||course.id!==id||planKey()!==k)await go(id,+s,n);return!!hole&&planKey()===k},
  // Puts someone's unsaved shots back and saves them: 'saved', 'taken' when another plan is saved there now, or nothing.
@@ -1253,8 +1283,9 @@ $('lines').onclick=()=>{outlined[surface()]=!outlined[surface()];drawOutlines()}
 $('cards').onclick=()=>{keepCards=!keepCards;try{localStorage.setItem('cards',keepCards?'open':'closed')}catch{}for(const m of tags){m.open=keepCards;fillCard(m)}drawRings();placeTags()};
 $('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aimed=null;drawRings();placeTags()};
 $('tee').onchange=e=>pickTee(e.target.value);
-addEventListener('keydown',e=>{if(e.key==='Escape')stopPlacing()});
+addEventListener('keydown',e=>{if(e.key==='Escape'){stopPlacing();closeTree()}});
 map.on('click',e=>{if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
+ const tree=!placing&&treeUnder(e.point),was=treeTip?.key;closeTree();if(tree){if(tree.key!==was)openTree(tree);return}
  pressGreen(e.lngLat.toArray())});
 $('green-back').onclick=()=>closeGreen(true);$('green-on').onclick=()=>setSlopes(true);$('slopes').onclick=()=>setSlopes(!slopes.on);
 $('plays').onclick=()=>{playsLike=!playsLike;try{localStorage.setItem('playsLike',playsLike)}catch{}hideArcs();if(plan)measure()};
@@ -1295,10 +1326,12 @@ map.on('load',async()=>{
  for(const s of[1,2,10,50])map.addLayer({id:`label-topo-${s}`,type:'symbol',source:'topo',filter:only(s),layout:{'symbol-placement':'line','symbol-spacing':260,'icon-rotation-alignment':'map','icon-keep-upright':true,'icon-padding':6}});drawTopo();
  for(const id of['slopes-edge','slopes'])map.addLayer({id,type:'line',source:'slopes',filter:['==',['geometry-type'],'LineString'],layout:{'line-cap':'round','line-join':'round'}});
  map.addLayer({id:'slopes-label',type:'symbol',source:'slopes',filter:['==',['geometry-type'],'Point'],layout:{'icon-allow-overlap':true}});
- const warn=['match',['get','k'],'hit','#ff4a3d','#ffb52e']; // trees in the way of a shot: a glow, the crown and its edge
- map.addLayer({id:'trees-glow',type:'line',source:'trees',paint:{'line-color':warn,'line-width':16,'line-blur':12,'line-opacity':.85}});
- map.addLayer({id:'trees-fill',type:'fill',source:'trees',paint:{'fill-color':warn,'fill-opacity':.42}});
- map.addLayer({id:'trees-edge',type:'line',source:'trees',paint:{'line-color':warn,'line-width':2.25}});
+ const tree=(...k)=>['match',['get','k'],k,true,false]; // trees in the way of a shot: a red glow. Those the ball clears: a white dashed circle, faint once dimmed
+ map.addLayer({id:'trees-glow',type:'line',source:'trees',filter:tree('hit'),paint:{'line-color':'#ff4a3d','line-width':16,'line-blur':12,'line-opacity':.85}});
+ map.addLayer({id:'trees-fill',type:'fill',source:'trees',filter:tree('hit'),paint:{'fill-color':'#ff4a3d','fill-opacity':.42}});
+ map.addLayer({id:'trees-edge',type:'line',source:'trees',filter:tree('hit'),paint:{'line-color':'#ff4a3d','line-width':2.25}});
+ map.addLayer({id:'trees-ring-edge',type:'line',source:'trees',filter:tree('clear'),paint:{'line-color':'#06231a','line-width':5,'line-opacity':.4,'line-blur':1.5}});
+ map.addLayer({id:'trees-ring',type:'line',source:'trees',filter:tree('clear','dim'),paint:{'line-color':'#fff','line-width':['match',['get','k'],'dim',1.5,2.25],'line-opacity':['match',['get','k'],'dim',.4,1],'line-dasharray':[2.6,1.7]}});
  map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#ff9a4d','fill-opacity':.09}});
  map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#10261d','line-width':4.5,'line-opacity':.45}});
  map.addLayer({id:'rings',type:'line',source:'rings',paint:{'line-color':'#ffb27a','line-width':2}});
