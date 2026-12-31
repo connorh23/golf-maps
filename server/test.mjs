@@ -10,12 +10,13 @@ import { signer, start } from './local.mjs';
 const PORT = 8799, SPORT = 8798, URL_ = `http://localhost:${PORT}`, token = signer(URL_), T = () => Math.floor(Date.now() / 1000);
 const other = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey, WH = 'whsec_test', CWH = 'whsec_' + randomBytes(24).toString('base64');
 
-const subs = {}, calls = [];
+const subs = {}, sessions = {}, calls = [];
 const mock = createServer((q, r) => { let b = ''; q.on('data', d => b += d).on('end', () => { calls.push([q.method, q.url, b]); const id = q.url.split('/').pop(); let out = { url: 'https://pay.example/' + q.url };
+  const cs = /^\/v1\/checkout\/sessions(?:\/(\w+))?(\/expire)?$/.exec(q.url); if (cs) { const id = cs[1] ?? 'cs_' + (Object.keys(sessions).length + 1); out = sessions[id] ??= { id, status: 'open', url: 'https://pay.example/' + id }; if (cs[2]) out.status = 'expired'; }
   if (q.url.startsWith('/v1/subscriptions/')) { if (q.method === 'DELETE') subs[id].status = 'canceled'; out = subs[id]; } r.writeHead(out ? 200 : 404, { 'content-type': 'application/json' }); r.end(JSON.stringify(out ?? { error: { code: 'resource_missing' } })); }); }).listen(SPORT);
 
 const local = await start({ port: PORT, maps: Object.fromEntries(['scene/paid-course-sample.png', 'topo/paid-course.json', 'scene/paid-course.json', 'scene/paid-course.png'].map(f => [f, Buffer.from(f)])),
-  vars: { TRIAL_PAY: null, STRIPE_PRICE: 'price_1', STRIPE_SECRET_KEY: 'x', STRIPE_WEBHOOK_SECRET: WH, CLERK_WEBHOOK_SECRET: CWH, STRIPE_TEST_HOST: 'localhost', STRIPE_TEST_PORT: String(SPORT) } });
+  vars: { TRIAL_PAY: null, STRIPE_PRICE: 'price_1', STRIPE_PRICE_MONTH: 'price_2', STRIPE_SECRET_KEY: 'x', STRIPE_WEBHOOK_SECRET: WH, CLERK_WEBHOOK_SECRET: CWH, STRIPE_TEST_HOST: 'localhost', STRIPE_TEST_PORT: String(SPORT) } });
 
 const go = (method, path, { user, tok = user && token(user), body, headers = {} } = {}) => fetch(URL_ + path, { method, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body), headers: { ...(tok ? { authorization: `Bearer ${tok}` } : {}), ...headers } });
 let bad = 0, n = 0; const is = (what, got, want) => { n++; const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`); };
@@ -96,7 +97,19 @@ try {
   }
 
   is('checkout gives a Stripe page', (await (await go('POST', '/api/checkout', { user: 'a' })).json()).url?.startsWith('https://pay.example'), true);
-  is('checkout carries the player', calls.at(-1)[2].includes('client_reference_id=a') && decodeURIComponent(calls.at(-1)[2]).includes('subscription_data[metadata][user_id]=a'), true);
+  is('checkout carries the player', calls.at(-1)[2].includes('client_reference_id=a') && calls.at(-1)[2].includes('price_1') && decodeURIComponent(calls.at(-1)[2]).includes('subscription_data[metadata][user_id]=a'), true);
+  is('the monthly price can be chosen, and the page before it is closed', [await st('POST', '/api/checkout', { user: 'a', body: { every: 'month' } }), calls.at(-1)[2].includes('price_2'), sessions.cs_1.status, sessions.cs_2.status], [200, true, 'expired', 'open']);
+  is('no other price', await st('POST', '/api/checkout', { user: 'a', body: { every: 'day' } }), 400);
+  is('coming back without paying gives nothing', await (await go('GET', '/api/me?paid=1', { user: 'a' })).json(), { pro: false, until: null, ended: false, billing: false });
+  // Paid, and Stripe's message is late
+  await go('POST', '/api/checkout', { user: 'late' }); sub('sub_late', 'late', 'active', T() + YEAR); Object.assign(sessions.cs_3, { status: 'complete', subscription: 'sub_late' });
+  is('paid, before any message: no second payment', await st('POST', '/api/checkout', { user: 'late' }), 409);
+  await go('POST', '/api/checkout', { user: 'late2' }); sub('sub_late2', 'late2', 'active', T() + YEAR); Object.assign(sessions.cs_4, { status: 'complete', subscription: 'sub_late2' });
+  const back = await (await go('GET', '/api/me?paid=1', { user: 'late2' })).json(); is('paid, before any message: Pro is on when they come back', [back.pro, back.billing], [true, true]);
+  is('stopping the payments ends Pro', [await st('POST', '/api/stop', { user: 'late2' }), subs.sub_late2.status, await (await go('GET', '/api/me', { user: 'late2' })).json()], [200, 'canceled', { pro: false, until: null, ended: true, billing: true }]);
+  await go('POST', '/api/checkout', { user: 'late3' }); sub('sub_late3', 'late3', 'active', T() + YEAR); Object.assign(sessions.cs_5, { status: 'complete', subscription: 'sub_late3' });
+  is('deleting an account stops a payment no message came for', [await st('DELETE', '/api/data', { user: 'late3' }), subs.sub_late3.status], [200, 'canceled']);
+  is('Pro can be ended by hand only on staging', await st('POST', '/api/trial-end', { user: 'late' }), 404);
   sub('sub_1', 'a', 'active', T() + YEAR);
   is('forged Stripe message', (await hook('customer.subscription.created', 'sub_1', 'evt_0', 'whsec_wrong')).status, 400);
   is('payment message', (await hook('customer.subscription.created', 'sub_1', 'evt_1')).status, 200);
@@ -125,7 +138,7 @@ try {
   is('account deleted', await st('POST', '/api/clerk-webhook', { body, headers: { 'svix-id': sid, 'svix-timestamp': ts, 'svix-signature': sig } }), 200);
   is('its subscription is canceled', subs.sub_2.status, 'canceled');
   await hook('customer.subscription.deleted', 'sub_2', 'evt_5');
-  is('nothing is left', [await (await go('GET', '/api/items', { user: 'a' })).json(), await (await go('GET', '/api/me', { user: 'a' })).json()], [{ error: 'new-player' }, { pro: false, until: null }]);
+  is('nothing is left', [await (await go('GET', '/api/items', { user: 'a' })).json(), await (await go('GET', '/api/me', { user: 'a' })).json()], [{ error: 'new-player' }, { pro: false, until: null, ended: false, billing: false }]);
   console.log(`\n${n - bad} of ${n} checks passed`);
 } catch (e) { bad++; console.error(e, local.log().slice(-3000)); }
 finally { local.stop(); mock.close(); mock.closeAllConnections(); process.exitCode = bad ? 1 : 0; }

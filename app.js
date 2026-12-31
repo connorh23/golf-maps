@@ -108,7 +108,7 @@ const isFav=k=>!!favs[k]?.on;
 function setFav(k,on){
  readFavs();const before=favs;favs={...favs,[k]:{on,at:Date.now()}};
  try{localStorage.setItem('favorites',JSON.stringify(favs))}catch{favs=before;oops('The favorite could not be saved. This browser is not letting the page store anything.')}
- drawFavs();
+ drawFavs();if(on)tiers.favorited();
 }
 const drawFavs=()=>{const at=$('list').scrollTop;drawList(true);$('list').scrollTop=at;drawBar()};
 addEventListener('storage',e=>{if(e.key==='favorites'&&courses.length){readFavs();drawFavs()}});
@@ -1069,7 +1069,8 @@ let started;
 window.golfApp={
  ready:new Promise(r=>started=r),
  name:k=>courses.find(c=>c.id===k.split('/')[0])?.name||'another course',
- at:()=>({key:course&&hole?planKey():'',sample:course?.sample?`${course.id}/0/${course.sample[0]}`:''}),
+ openBag:()=>openBag(),
+ at:()=>({key:course&&hole?planKey():'',id:course?.id,locked:!!hole&&!terrainAt(),sample:course?.sample?`${course.id}/0/${course.sample[0]}`:''}),
  sampleNames:()=>`holes ${course.sample.slice(0,-1).join(', ')} and ${course.sample.at(-1)}`,
  async open(k){const[id,s,n]=k.split('/');if(!hole||course.id!==id||planKey()!==k)await go(id,+s,n);return!!hole&&planKey()===k},
  // Puts someone's unsaved shots back and saves them: 'saved', 'taken' when another plan is saved there now, or nothing.
@@ -1126,7 +1127,7 @@ function drawBag(){
   num.setAttribute('aria-label',`Distance for club ${i+1}, in yards`);
   const row=el('li',{className:c.club?'':'unused'},sel,num,el('span',{textContent:'yds'}),say);return row}));
 }
-$('clubs').onclick=$('clubs-2').onclick=$('hint-clubs').onclick=()=>{if(!$('hint').hidden)hinted();drawBag();$('bag').showModal()};
+const openBag=$('clubs').onclick=$('clubs-2').onclick=$('hint-clubs').onclick=()=>{if(!$('hint').hidden)hinted();drawBag();$('bag').showModal()};
 // How to plan a shot, shown on the first hole someone opens until they close it. People with saved plans know already.
 function drawHint(){
  let seen=true;try{seen=!!localStorage.getItem('hinted')}catch{}
@@ -1139,7 +1140,7 @@ function hinted(){
  if(hole&&holeView&&Math.abs(map.getZoom()-holeView.zoom)<.01&&!map.isMoving())fitHole(hole); // the hole gets the room, unless the map was moved
 }
 $('hint-done').onclick=()=>{hinted();$('pick').focus({preventScroll:true})};
-$('bag-done').onclick=()=>$('bag').close();$('bag-see').onclick=()=>{$('bag').close();tiers.seePro()};
+$('bag-done').onclick=()=>$('bag').close();$('bag-see').onclick=()=>{$('bag').close();tiers.seePro('clubs')};
 function drawHand(){$('hand-right').setAttribute('aria-pressed',!leftHanded);$('hand-left').setAttribute('aria-pressed',leftHanded)}
 for(const h of['left','right'])$('hand-'+h).onclick=()=>{leftHanded=h==='left';try{localStorage.setItem('hand',h)}catch{}drawHand();if(plan)measure()};
 $('bag-sort').onclick=()=>{bag.sort((x,y)=>!x.club-!y.club||y.yds-x.yds);useBag();drawBag()};
