@@ -99,6 +99,8 @@ node server/browser.mjs   # the app and the server in Chrome
 
 ## Making a change
 
+`washelli-test-course` is a made-up course in a Seattle cemetery, for trying scoring and GPS on foot. Its holes are invented; the ground, trees and paths are real.
+
 After changing anything in `courses/`, `topo/` or `scene/`, run `node tools/build.mjs` and commit what it writes.
 
 Put each change on its own branch and open a pull request into `main` with auto-merge on. It merges once the **Site checks** job passes. To run the same checks locally (Node 22 or later, and Chrome):
