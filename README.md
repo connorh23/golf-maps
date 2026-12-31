@@ -7,7 +7,7 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `courses/<id>.json`: one file per course, with its holes, yardages and photo bounds, and its tees with their length, rating and place on every hole. This is the file to edit.
 - `states/<state>.json`: the short list the page opens with. `node tools/build.mjs` makes it from `courses/`, and the site checks fail if it is out of date.
 - `geo/`, `topo/`: course shapes and contour data
-- `img/`, `scene/`: aerial photos and data for the rendered view
+- `img/`, `scene/`: aerial photos (NAIP, October 2023, 60 cm) and data for the rendered view
 - `topo/<id>-sample.json`, `scene/<id>-sample.png`: the terrain around the course's three `sample` holes, for people without Pro. `tools/build.mjs` makes these too. The app uses them once the `pro` switch is on.
 - `brand/`: the Dogleg logo, icons and link preview picture. The colors are at the top of the styles in `index.html`: emerald `#00805a`, orange `#de7348` and ink `#06231a`, with blue `#3c5697` in the logo. The font is Archivo.
 - `account.js`: sign-in and accounts, through [Clerk](https://clerk.com)
