@@ -104,7 +104,7 @@ async function sync(){
   for(const k of refused)delete f.send[k]; // over a limit: these stay in this browser only
   for(const[k,v]of Object.entries(f.send))if(v===null)delete base[k];else base[k]=v;
   saveBase(base);last=Date.now();
-  const n=f.left.length;left=changed(now); // as it was before sending: what was saved since then still has to go
+  const n=f.left.length;left=changed(now); // not what was saved here since `now` was read: that is still to be sent
   say(n?`Your account is full. ${n===1?'1 change is':n+' changes are'} saved only in this browser. Delete plans you no longer need to make room.`:refused.length?`${refused.length===1?'1 plan is':refused.length+' plans are'} saved only in this browser.`:'',n?'full':'refused');
   if(refused.length)dispatchEvent(new CustomEvent('account-refused',{detail:refused.map(k=>k.slice(5))}));
  }catch(e){console.warn('Saving to the account failed.',e);if(user===me){say('Your account can\u2019t be reached. Changes are saved in this browser and will be sent later.','offline');timer=setTimeout(sync,60000)}}
