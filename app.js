@@ -26,7 +26,8 @@ const tilt=makeTilt(map,{hole:()=>hole,course:()=>course,view:()=>holeView,featu
  mpp:v=>mppOf(v),status:t=>{if(t||$('load').textContent==='Standing up the trees')status(t)},say:t=>tiers.say(t,{ms:9000}),changed:()=>{if(map.getSource('topo')){drawTopo();drawDense();drawDetail()}}});
 map.getContainer().append($('elev-key'),$('load'));
 
-let logging=null; // the shots of a round on the map: see leaveLog
+let logging=null,fromBall=null; // the shots of a round on the map: see leaveLog. fromBall: {key,plan}, the rest of a hole from where the ball lies
+const planless=()=>!!logging&&!logging.plan; // the shots are being edited, so the plan is off the map
 // Camera that shows every point with the map turned to `bearing`.
 function frame(points,bearing,most=19){
  const box=map.getContainer(),W=box.clientWidth,H=box.clientHeight;
@@ -58,6 +59,11 @@ function holeCamera(h,plan){
 }
 function fitHole(h){map.resize();holeView=holeCamera(h,plan);fit(holeView.pts,holeView.bearing);drawArt()}
 let holeView=null;
+// The rest of the hole, from the ball. The rendering stays the one of the whole hole, so nothing is drawn again for it.
+function fitBall(){
+ if(tilt.active()||!plan?.ball)return;const pts=[...starts(),...(greenRings()?.[0]||[])],{center,zoom,bearing}=frame(pts,holeView?.bearing||0,18);
+ map.stop();map[still?'jumpTo':'flyTo']({center,zoom,bearing,duration:900,essential:true});
+}
 const bearingOf=l=>{const a=maplibregl.MercatorCoordinate.fromLngLat(l[0]),b=maplibregl.MercatorCoordinate.fromLngLat(l[l.length-1]);return Math.atan2(b.x-a.x,a.y-b.y)*180/Math.PI};
 
 // Shot planner: start (back tee), drive and green points, all draggable. Moved points are kept per hole until reload.
@@ -195,14 +201,26 @@ const planKey=()=>course.id+'/'+sub+'/'+hole.n;
 function freshPlan(h){const s=savedAt(h);if(s)return{tee:startOf(h,s.tee),pts:targetsOf(s),note:s.note||'',moved:false};const tee=teeSpot(h);return{tee,pts:[...startPoints(h,tee),h.green].map(at=>({at,shape:null})),note:'',moved:false}}
 // A new driver distance places the points short of the green again. Points that were added or taken away stay so.
 function replace(h,p){const f=startPoints(h,p.tee),n=p.pts.length-1;if(n)f.slice(0,n===f.length?n:1).forEach((at,i)=>p.pts[i].at=at);p.stale=false}
+const keepPlan=()=>{plan.moved=true;if(!plan.ball)plans.set(planKey(),plan)}; // after any change to the plan on the map
+// The plan from where the ball lies, while a round is played: the points that are still ahead. The hole's own plan stays as it is. Without one, the next points are a club's length away.
+function ballPlan(ball){
+ const key=planKey(),kept=fromBall?.key===key?fromBall.plan:null;if(kept&&yards(kept.tee,ball)<1)return kept;
+ const base=kept?.moved?kept:plans.get(key)||freshPlan(hole),end=base.pts.at(-1).at,left=yards(ball,end);let pts;
+ if(base.moved||savedAt(hole))pts=base.pts.filter((t,i,l)=>i===l.length-1||yards(t.at,end)<left-25).map(t=>({...t,aim:t.aim&&{...t.aim}}));
+ else{
+  const far=inBag().find(c=>c!==teeClub())?.yds||driver,at=[];
+  for(let from=ball;!quiet&&at.length<3&&yards(from,hole.green)>far+20;from=at.at(-1)){const L=yards(from,hole.green),p=fairwaySpot(hole,from,lineAhead(hole.line,from),Math.min(far,Math.max(L/2,L-100)));if(!p)break;at.push(p)}
+  pts=[...at,hole.green].map(at=>({at,shape:null}))}
+ fromBall={key,plan:{tee:ball,pts,note:base.note||'',moved:!!kept?.moved,ball:true}};return fromBall.plan;
+}
 function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();closeTree();marked=[];map.getSource('trees').setData(empty);map.getSource('leash').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
 let opened=null; // which cards were open, so drawing the same hole again, as when its outlines arrive, does not close them
 function drawPlan(){
  const same=hole&&opened?.key===planKey();opened={key:hole?planKey():'',open:same?(tags.length?tags.map(m=>m.open):opened.open):[]};
  clearPlan();$('clubs').hidden=$('clubs-2').hidden=!hole;$('reset').hidden=true;drawSave();if(!hole){$('shots').textContent='';return}
  loadGround();
- if(logging)return; // the shots of a round are on the map instead
- const key=planKey();plan=plans.get(key)||freshPlan(hole);
+ if(planless())return;
+ const key=planKey();plan=logging?.ball?ballPlan(logging.ball):plans.get(key)||freshPlan(hole);
  if(plan.stale){replace(hole,plan);touch(key)}
  placePoints();measure();drawTees();sweepEnds();
 }
@@ -238,7 +256,7 @@ function placePoints(){
    let dragged=false;b.addEventListener('pointerdown',()=>{dragged=false});m.on('dragstart',()=>{dragged=true});
    b.onclick=()=>{if(!tee&&!dragged)pressGreen(t.at);dragged=false};
    const moved=()=>{const p=m.getLngLat(),at=[p.lng,p.lat];if(tee)plan.tee=at;else{clearTimeout(ringTimer);aimed=t;movePoint(t,at,was||=moveStart(t))}
-    plan.moved=true;plans.set(key,plan);measure();if(!tee)showArcs(starts()[plan.pts.indexOf(t)],at)};
+    keepPlan();measure();if(!tee)showArcs(starts()[plan.pts.indexOf(t)],at)};
    m.on('drag',moved);m.on('dragend',()=>{was=null;aim(null);hideArcs(2500);if(tee)stopPlacing()});
    b.onkeydown=e=>{const d={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(!d)return;
     e.preventDefault();e.stopPropagation();const p=map.project(m.getLngLat());m.setLngLat(map.unproject([p.x+d[0]*4,p.y+d[1]*4]));moved();was=null;ringTimer=setTimeout(()=>aim(null),1200);hideArcs(2500);if(tee)stopPlacing()};
@@ -251,7 +269,7 @@ function placePoints(){
 let arcTags=[],arcTimer=0;
 function hideArcs(ms=0){clearTimeout(arcTimer);const off=()=>{for(const t of arcTags)t.remove();arcTags=[];map.getSource('arcs').setData(empty)};ms?arcTimer=setTimeout(off,ms):off()}
 function showArcs(from,to){
- clearTimeout(arcTimer);
+ clearTimeout(arcTimer);if(quiet){hideArcs();return}
  const d=yards(from,to),up=upTo(from,to),all=inBag(),pickd=choose(d,up)?.c;if(!pickd||d<1){hideArcs();return}
  const reach=c=>Math.max(5,c.yds-slopeYds(c.club,up)); // where the club's own distance comes down at the height of the target
  const longer=all.filter(c=>c.yds>pickd.yds).pop(),shorter=all.find(c=>c.yds<pickd.yds),dir=Math.atan2(to[1]-from[1],(to[0]-from[0])*kx(from));
@@ -281,14 +299,15 @@ function choose(d,up){
 }
 // Yards that a shot plays past the longest club, or 0 when that club gets there. A few yards over are let go, since distances are only what the player usually hits.
 const SPARE=10;
-const pastBag=k=>{const over=k&&tiers.clubs&&k.c===inBag()[0]?k.plays-k.c.yds:0;return over>SPARE?over:0};
+const named=()=>tiers.clubs&&!quiet; // whether shots suggest a club
+const pastBag=k=>{const over=k&&named()&&k.c===inBag()[0]?k.plays-k.c.yds:0;return over>SPARE?over:0};
 // How a shot compares with its club's stock distance: yards over it, or under it as a negative number. It counts what the shot plays like, as the choice of club does.
-const offStock=k=>k&&tiers.clubs?k.plays-k.c.yds:0;
+const offStock=k=>k&&named()?k.plays-k.c.yds:0;
 const upTo=(a,b)=>{const u=heightAt(b)-heightAt(a);return u===u?Math.round(u)||0:null}; // feet, or null before the heights have loaded
 // Ground height in feet at a point, averaged over 3 m, once this course's height grid has loaded.
 let ground=null;
 // Without Pro, only a course's sample holes have terrain, from files that hold just the ground around them.
-let quiet=false; // a round is being played: the Rules of Golf don't allow measuring slopes and heights then, so they are off. See golfApp.quiet
+let quiet=false; // a round is being played by the Rules of Golf, which don't allow measuring heights or suggesting clubs then (4.3a), so they are off. See golfApp.quiet
 const terrainAt=(h=hole,c=course)=>tiers.terrain||!!c?.sample&&(!h||c.sets[0].holes.includes(h)&&c.sample.includes(h.n));
 const sceneOf=c=>tiers.terrain?c.id:c.id+'-sample';
 function heightAt(p){
@@ -328,7 +347,7 @@ function drawTrees(legs){
  const all=new Map();
  for(const l of legs){
   l.trees=treesUnder(l);l.warn='';l.hit=false;const hit=l.trees.filter(t=>t.gap<0),est=ground?.s.est>2?'about ':'';
-  for(const t of l.trees)if(!(all.get(t.key)?.gap<=t.gap))all.set(t.key,{...t,club:tiers.clubs&&l.club});
+  for(const t of l.trees)if(!(all.get(t.key)?.gap<=t.gap))all.set(t.key,{...t,club:named()&&l.club});
   if(!l.trees.length)continue;
   const low=l.trees.reduce((a,b)=>b.gap<a.gap?b:a);
   l.warn=hit.length?`${est}${Math.max(...hit.map(t=>t.h))} ft tree${hit.length>1?'s':''} in the way`:`clears ${l.trees.length>1?'trees':'a tree'} by ${est}${Math.round(low.gap)} ft`;
@@ -372,7 +391,7 @@ let keepCards=false;const readCards=()=>{try{keepCards=localStorage.getItem('car
 const CURVE='<svg width="18" height="11" viewBox="0 0 18 11" aria-hidden="true"><path d="M1.5 9C6 1 12 1 16.5 9"/></svg>';
 function newCard(i){
  const e=el('button',{className:'yds',type:'button'}),m=new maplibregl.Marker({element:e});m.open=opened?.open[i]??keepCards;
- const pin=at=>{const t=m.leg.t;t.card=at;m.setLngLat(at||t.at);plan.moved=true;plans.set(planKey(),plan);drawSave();placeTags();drawLeash()};
+ const pin=at=>{const t=m.leg.t;t.card=at;m.setLngLat(at||t.at);keepPlan();drawSave();placeTags();drawLeash()};
  const middle=()=>{const b=map.getContainer().getBoundingClientRect(),c=e.getBoundingClientRect();return[c.left+c.width/2-b.left,c.top+c.height/2-b.top]};
  const put=(x,y)=>{const b=map.getContainer();pin(map.unproject([Math.max(20,Math.min(b.clientWidth-20,x)),Math.max(20,Math.min(b.clientHeight-20,y))]).toArray())};
  let hold=null,dragged=false;for(const n of['mousedown','touchstart'])e.addEventListener(n,x=>{if(!placing)x.stopPropagation()},{passive:true}); // the map stays still under a card being dragged
@@ -389,7 +408,7 @@ function newCard(i){
 // Lines from the cards that were dragged to their targets.
 const drawLeash=()=>map.getSource('leash').setData({type:'FeatureCollection',features:(plan?.pts||[]).filter(t=>t.card).map(t=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[t.card,t.at]}}))});
 function fillCard(m){
- const e=m.getElement(),l=m.leg,span=(c,...kids)=>el('span',{className:c},...kids),like=playsLike&&l.up!==null,club=tiers.clubs&&l.club,curve=l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd');
+ const e=m.getElement(),l=m.leg,span=(c,...kids)=>el('span',{className:c},...kids),like=playsLike&&l.up!==null,club=named()&&l.club,curve=l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd');
  const cell=(name,value,c='')=>span('cell '+c,span('name',...[name].flat()),span('num',value)),strip=(c,t)=>span('strip '+c,t);
  if(m.open){
   const bend=curve&&strip('curve',curve);if(bend)bend.insertAdjacentHTML('afterbegin',CURVE);
@@ -401,9 +420,9 @@ function fillCard(m){
  e.setAttribute('aria-label',[club||'Shot',`${l.d} yards`,like&&`plays like ${l.plays}`,l.past||l.stock,curve,l.warn].filter(Boolean).join(', '));
 }
 function measure(){
- const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,tiers.clubs&&l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level',l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd'),l.t.aim?.name&&'aim at '+l.t.aim.name,l.past||l.off&&l.stock,l.warn].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
+ const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,named()&&l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level',l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd'),l.t.aim?.name&&'aim at '+l.t.aim.name,l.past||l.off&&l.stock,l.warn].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
  const from=starts();plan.pts.forEach((t,i)=>followAim(t,from[i]));const legs=plan.pts.map((t,i)=>({t,a:from[i],b:t.at,d:Math.round(yards(from[i],t.at)),up:upTo(from[i],t.at)}));
- for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d;l.off=offStock(k);l.past=pastBag(k)?`${l.off} yds past your ${l.club}`:'';l.stock=k&&tiers.clubs&&!l.past?l.off?`${Math.abs(l.off)} yds ${l.off>0?'over':'under'} stock ${k.c.yds}`:`Stock ${k.c.yds} yds`:''}
+ for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d;l.off=offStock(k);l.past=pastBag(k)?`${l.off} yds past your ${l.club}`:'';l.stock=k&&named()&&!l.past?l.off?`${Math.abs(l.off)} yds ${l.off>0?'over':'under'} stock ${k.c.yds}`:`Stock ${k.c.yds} yds`:''}
  drawTrees(legs);drawShots(legs);
  while(tags.length>legs.length)tags.pop().remove();
  while(tags.length<legs.length)tags.push(newCard(tags.length).setLngLat(legs[0].a).addTo(map));
@@ -478,7 +497,7 @@ function drawShots(legs){
   const name=l.t.aim?.name;t.hidden=!s&&!name;t.replaceChildren(...(name?[el('b',{textContent:name})]:[]),...(s?[curveName(l.a,l.b,s,' yd')]:[]))});
 }
 // Sets or, with null, takes away the landmark a shot is aimed at. Its name stays.
-function putAim(t,at){t.aim={...t.aim,at:at||undefined};if(!t.aim.at&&!t.aim.name)t.aim=null;plan.moved=true;plans.set(planKey(),plan);measure()}
+function putAim(t,at){t.aim={...t.aim,at:at||undefined};if(!t.aim.at&&!t.aim.name)t.aim=null;keepPlan();measure()}
 // The landmark's name: typed, or picked from what the course data shows at that spot. It is kept as it is typed.
 let namer=null;
 function closeNamer(){if(!namer)return;const n=namer;namer=null;n.m.remove();if(plan)measure()}
@@ -493,13 +512,13 @@ function aimIdeas(p){
 function nameAim(t,focus){
  closeNamer();const i=plan.pts.indexOf(t);if(i<0||!bends[i])return;const at=bends[i].getLngLat();
  const input=el('input',{type:'text',maxLength:NAME_MAX,placeholder:'Name this aim point',value:t.aim?.name||'',autocomplete:'off',enterKeyHint:'done'});input.setAttribute('aria-label','Name of the aim point');
- const set=v=>{v=v.trim();t.aim={...t.aim,name:v||undefined};if(!t.aim.at&&!v)t.aim=null;plan.moved=true;plans.set(planKey(),plan);drawSave()};
+ const set=v=>{v=v.trim();t.aim={...t.aim,name:v||undefined};if(!t.aim.at&&!v)t.aim=null;keepPlan();drawSave()};
  const box=el('form',{className:'aim-name'},el('div',{},input,el('button',{textContent:'Done'})),el('p',{},...aimIdeas([at.lng,at.lat]).map(n=>el('button',{type:'button',textContent:n,onclick:()=>{set(n);closeNamer()}}))));
  input.oninput=()=>set(input.value);const done=()=>{closeNamer();bends[plan.pts.indexOf(t)]?.getElement().focus({preventScroll:true})};box.onsubmit=e=>{e.preventDefault();done()};box.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape')done()};
  for(const n of['mousedown','touchstart','dblclick','wheel'])box.addEventListener(n,e=>e.stopPropagation(),{passive:true});
  namer={t,m:new maplibregl.Marker({element:box}).setLngLat(at).addTo(map)};placeTags();if(focus)input.select();
 }
-function setBend(p,s){if(isFar(p)){const from=starts()[plan.pts.indexOf(p)],n=Math.hypot(...shareOf(from,p.at,p.aim.at)),a=s?.a||0;p.aim.at=offLine(from,p.at,n*Math.cos(a),n*Math.sin(a))}p.shape=s?{t:+s.t.toFixed(2),a:+s.a.toFixed(4)}:null;plan.moved=true;plans.set(planKey(),plan);measure()}
+function setBend(p,s){if(isFar(p)){const from=starts()[plan.pts.indexOf(p)],n=Math.hypot(...shareOf(from,p.at,p.aim.at)),a=s?.a||0;p.aim.at=offLine(from,p.at,n*Math.cos(a),n*Math.sin(a))}p.shape=s?{t:+s.t.toFixed(2),a:+s.a.toFixed(4)}:null;keepPlan();measure()}
 // The handle of a shot sits on its aim line, `grip` of the shot's length from the start: near the target until it is slid along the line, with the name of the curve beside it, on the
 // side away from the target line. It keeps ROOM pixels from the start and the target, which would cover it. A straight shot too short on screen to hold a handle shows none.
 const ROOM=38;
@@ -546,7 +565,7 @@ function bendTo(x,y,mx=x,my=y){ // the aim point, and the pointer that holds it
  }
  if(a!==now)setBend(t,a?{t:.8,a}:null);else placeTags();
 }
-function slide(t,g,S){t.grip=+Math.max(.02,Math.min(S,g)).toFixed(3);plan.moved=true;plans.set(planKey(),plan);drawSave()}
+function slide(t,g,S){t.grip=+Math.max(.02,Math.min(S,g)).toFixed(3);keepPlan();drawSave()}
 const bendMove=e=>{if(e.touches&&e.touches.length!==1){stopBend();return}const t=e.touches?e.touches[0]:e,o=map.getContainer().getBoundingClientRect();const x=t.clientX-o.left,y=t.clientY-o.top;
  if(!bending.going&&Math.hypot(x-bending.x,y-bending.y)<4)return;if(!bending.going&&bending.grip)requestAnimationFrame(edgePan);bending.going=true;bending.at=[x,y];bendTo(x-bending.dx,y-bending.dy,x,y)};
 // Dragging the aim point to the edge of the map slides the map along, to reach things out of view.
@@ -570,7 +589,7 @@ map.on('mousemove',e=>{map.getCanvas().style.cursor=!bending&&e.originalEvent.ta
 // The save button, the note and what the hole card says about the plan.
 function drawSave(){
  const s=hole&&savedAt(hole),now=s&&plan&&!plan.moved;
- $('save').hidden=$('plan').hidden=!hole;$('reset').hidden=!plan?.moved;
+ $('save').hidden=$('plan').hidden=!hole;logging?.changed?.();$('reset').hidden=!plan?.moved;
  $('save').classList.toggle('done',!!now);$('save').textContent=now?'\u2713 Saved':'Save plan';$('save').title=now?'Open the note and plan options':s?'Save your changes to this plan':'Save these shots for this hole';
  const back=s?'Go back to the saved plan':'Reset the shot points';$('reset').title=back;$('reset').setAttribute('aria-label',back);
  $('unplan').hidden=!s;
@@ -594,6 +613,7 @@ function dropPlan(){
 }
 const redraw=key=>{if(hole&&planKey()===key)drawPlan()};
 function resetPlan(){
+ if(plan?.ball){fromBall=null;drawPlan();return}
  const key=planKey(),was=plans.get(key),s=savedAt(hole),n=hole.n;plans.delete(key);drawPlan();
  if(was)tiers.say(s?`Hole ${n} is back to its saved plan.`:`The shots on hole ${n} are reset.`,{ms:15000,button:'Undo',run:()=>{plans.set(key,was);redraw(key)}});
 }
@@ -1122,7 +1142,7 @@ function followTees(){
 function pickTee(id){
  stopPlacing();if(id==='hand')return placeStart();
  if(id){teePicks[course.id+'/'+sub]=id;try{localStorage.setItem('tees',JSON.stringify(teePicks))}catch{}}
- if(hole&&byHand(hole,plan.tee)){plan.tee=teeSpot(hole);plan.moved=true;plans.set(planKey(),plan)}
+ if(hole&&byHand(hole,plan.tee)){plan.tee=teeSpot(hole);keepPlan()}
  followTees();
 }
 function drawHoles(){
@@ -1138,9 +1158,10 @@ function drawHoles(){
 // The area that takes a press around each hole number is 44 pixels wide, or less where numbers sit closer than that, so none covers another.
 function spaceHoles(){const at=marks.map(m=>map.project(m.getLngLat()));marks.forEach((m,i)=>{let d=60;at.forEach((q,j)=>{if(j!==i)d=Math.min(d,Math.hypot(q.x-at[i].x,q.y-at[i].y))});m.getElement().style.setProperty('--spare',Math.max(0,Math.min(8,(d-28)/2))+'px')})}
 map.on('moveend',spaceHoles);
-// While the shots of a round are on the map (shots.js), the plan steps aside: logging is {key,click,left,room}. Going to any other hole ends it.
+// While the shots of a round are on the map (shots.js), the plan steps aside, unless the round is being played: logging is {key,click,left,room,plan,ball,changed}. plan: it stays, and starts at `ball` when that is set.
+// changed() is called when the plan was. Going to any other hole ends it.
 function leaveLog(){if(!logging||hole&&planKey()===logging.key)return;const l=logging;stopLog();l.left()}
-function stopLog(){logging=null;document.body.classList.remove('logging')}
+function stopLog(){logging=null;document.body.classList.remove('logging','planning')}
 function pick(h,quiet,replace){ // replace: the address changes without a new step for the Back button
  const lost=document.activeElement?.closest('#holes,.hole,#whole');if(placing)stopPlacing();closeGreen();hole=h;leaveLog();sheet(!h);if(phone.matches)layersPanel(false);if(h&&!sideChoice&&!phone.matches)fold(true);
  holeView=null;slope=SLOPE;slopeKey='';h&&artOn()?leaveArt():clearArt();drawBar();drawHoles();drawPlan();drawTopo();
@@ -1192,7 +1213,7 @@ async function go(id,k=0,n,replace){
  if(terrainAt(null,c))tiers.file(`topo/${sceneOf(c)}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(t=>{if(me===loads){coarse=decodeTopo(t);if(!dense)map.getSource('topo').setData(coarse)}}).catch(()=>{if(me===loads)oops('The contour lines for this course did not load.',reopen)});
  try{const g=await(await fetch(`geo/${c.id}.json`)).json();if(me===loads){if(offlineOn&&savedOffline().includes(c.id))setTimeout(()=>loadOffline().then(()=>golfOffline.refresh(c.id),()=>{}),3000);features=g.features.map(smoothShape);drawRings();map.getSource('geo').setData({type:'FeatureCollection',features});drawSlopes();
   fairways=g.features.filter(f=>f.properties.k==='fairway').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
-  if(hole&&!logging&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}
+  if(hole&&!planless()&&!plan?.moved){const was=plan&&String(starts());drawPlan();if(String(starts())!==was)fitHole(hole)}
   drawArt();if(hole&&pressed?.key===planKey())pressGreen(pressed.p)}}catch{if(me===loads)oops('The outlines for this course did not load.',reopen)}
 }
 const place=()=>location.hash.slice(1).match(/^(.+?)(?:-course-(\d+))?(?:-hole-(\w+))?$/);
@@ -1206,13 +1227,19 @@ window.golfApp={
   list:()=>courses.filter(c=>c.holes),load:async id=>{const c=courses.find(c=>c.id===id);if(!c)throw Error(`No course ${id}`);return loadCourse(c)},
   at:()=>course&&{id:course.id,set:sub},tee:(c,k)=>teeOf(c,k)?.id},
  map,yards,
- quiet(on){if(on===quiet)return;if(on&&tilt.active())$('tilt').click();quiet=on;document.body.classList.toggle('quiet',on);if(!course)return;if(plan)measure();if(on){clearArt();clearElev()}drawBar();drawTopo();drawArt();drawSlopes()},
+ quiet(on){fromBall=null;if(on===quiet)return;if(on&&tilt.active())$('tilt').click();quiet=on;document.body.classList.toggle('quiet',on);if(!course)return;if(plan)measure();if(on){clearArt();clearElev()}drawBar();drawTopo();drawArt();drawSlopes()},
  saveForRound:id=>{if(offlineOn&&!savedOffline().includes(id)&&!savingCourse&&course?.id===id)saveOffline(true)},
  log:{ // what shots.js needs
-  async start(key,{click,left,room=236}){ // room: how high the panel gets, in pixels
-   const[id,s,n]=key.split('/');logging={key,click,left,room};document.body.classList.add('logging');
+  async start(key,{click,left,changed,plan=false,room=236}){ // room: how high the panel gets, in pixels
+   const[id,s,n]=key.split('/');logging={key,click,left,changed,room,plan,ball:null};document.body.classList.add('logging');document.body.classList.toggle('planning',plan);
    if(hole&&planKey()===key){drawPlan();sheet(false);fitHole(hole)}else await go(id,+s,n,true)},
   stop(){stopLog();if(hole){drawPlan();fitHole(hole)}},
+  // Between planning the hole and editing its shots.
+  view(on,room){if(!logging)return;logging.plan=on;logging.room=room;document.body.classList.toggle('planning',on);closeGreen();drawPlan();fitHole(hole);if(plan?.ball)fitBall()},
+  // Where the ball lies, or null for the tee. still: the map stays where it is.
+  ball(at,still){if(!logging?.plan||String(at)===String(logging.ball))return;logging.ball=at;drawPlan();if(!still)at?fitBall():fitHole(hole)},
+  tees(id){if(id&&teesOf()?.tees.some(t=>t.id===id)&&teeOf()?.id!==id)pickTee(id)},
+  tools:()=>({moved:!!plan?.moved,ball:!!plan?.ball,saved:!!savedAt(hole)}),
   onGreen:p=>onGreen(p),green:()=>greenRings()?.[0],plan:()=>{const p=savedAt(hole);return p&&{tee:p.tee,pts:targetsOf(p).map(t=>t.at)}},
   ready:()=>!!features.length,lineOf:(k,n)=>course.sets[k]?.holes.find(h=>h.n===n)?.line,bag:()=>tiers.clubs?inBag().map(c=>({...c})):[],clubs:()=>tiers.clubs?inBag().map(c=>c.club):[...NAMES],
   lie:p=>{if(!features.length)return null;for(const k of['green','bunker','tee','fairway'])if(features.some(f=>f.properties.k===k&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(r=>inside(p,r))))return k;return'rough'}},
@@ -1345,8 +1372,8 @@ $('bag').onclick=e=>{if(e.target===$('bag'))$('bag').close()};
 function redrive(){const k=planKey(),p=plans.get(k);if(p&&!savedAt(hole)){replace(hole,p);touch(k)}drawPlan()}
 $('reset').onclick=resetPlan;
 $('save').onclick=()=>plan.moved||!savedAt(hole)?void savePlan():sheet(!document.body.classList.contains('sheet'));
-$('unplan').onclick=dropPlan;$('memo').onclick=()=>sheet(true);
-$('plan-note').oninput=()=>{plan.note=$('plan-note').value;plan.moved=true;plans.set(planKey(),plan);drawSave()};
+$('unplan').onclick=dropPlan;$('memo').onclick=()=>{if(!logging)sheet(true)};
+$('plan-note').oninput=()=>{plan.note=$('plan-note').value;keepPlan();drawSave()};
 $('whole').onclick=()=>pick(null);$('all-holes').onclick=()=>{whole=!whole;strip();$('holes').scrollLeft=0};
 const step=d=>{const h=course.sets[sub].holes,i=hole?h.indexOf(hole)+d:d>0?0:h.length-1;pick(h[(i+h.length)%h.length],false,!!hole)};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
@@ -1359,7 +1386,7 @@ $('cards').onclick=()=>{keepCards=!keepCards;try{localStorage.setItem('cards',ke
 $('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aimed=null;drawRings();placeTags()};
 $('tee').onchange=e=>pickTee(e.target.value);
 addEventListener('keydown',e=>{if(e.key==='Escape'){stopPlacing();closeTree()}});
-map.on('click',e=>{if(logging){logging.click(e.lngLat.toArray());return}if(placing&&plan){plan.tee=e.lngLat.toArray();plan.moved=true;plans.set(planKey(),plan);stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
+map.on('click',e=>{if(planless()){logging.click(e.lngLat.toArray());return}if(placing&&plan){plan.tee=e.lngLat.toArray();keepPlan();stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
  const tree=!placing&&treeUnder(e.point),was=treeTip?.key;closeTree();if(tree){if(tree.key!==was)openTree(tree);return}
  pressGreen(e.lngLat.toArray())});
 $('green-back').onclick=()=>closeGreen(true);$('green-on').onclick=()=>setSlopes(true);$('slopes').onclick=()=>setSlopes(!slopes.on);
