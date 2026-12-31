@@ -423,21 +423,30 @@ async function live(){
  const press=async(where,t)=>until(`the button "${t}"`,(w,t)=>{const b=[...document.querySelectorAll(w+' button')].find(b=>(b.getAttribute('aria-label')||b.textContent)===t&&!b.disabled);b?.click();return!!b},where,t);
  const stand=([longitude,latitude],accuracy=5)=>page.setGeolocation({longitude,latitude,accuracy});
  const round=()=>page.evaluate(()=>Object.values(JSON.parse(localStorage.getItem('rounds')))[0]);
+ const shots=()=>page.$eval('#shots',e=>e.textContent),marked=n=>until(`${n} marked shots`,n=>golfShots.on?.holes[golfShots.index].shots.length===n,n);
  const says=(what,re)=>until(what,re=>new RegExp(re).test(document.querySelector('.log-say')?.textContent),re);
  const on=n=>until(`hole ${n}`,n=>new RegExp(`Hole ${n}\\b`).test(document.querySelector('#shotlog .log-top b')?.textContent)&&golfShots.hole().n===n&&golfApp.log.onGreen(golfShots.hole().green),n);
  await page.goto(`${base}?try=pro#druids-glen-hole-1`,READY);await until('the hole',()=>window.golfApp?.at().key==='druids-glen/0/1'&&document.querySelectorAll('.spot').length);
+ // Hole 2 has a saved plan with a name on its first target, which is used below.
+ await page.evaluate(()=>{const h=[-122.0661,47.3352],m=[-122.0656,47.3341];localStorage.setItem('plans',JSON.stringify({'druids-glen/0/2':{tee:[-122.068178,47.336602],drive:h,mid:[m],green:[-122.065151,47.333302],note:'Left of the pond',at:1}}))});await page.reload(READY);await until('the hole',()=>window.golfApp?.at().key==='druids-glen/0/1'&&document.querySelectorAll('.spot').length);
  await page.$eval('#my-rounds',b=>b.click());await press('#rounds','Start a round');
- await until('the choice of holes',()=>{const s=[...document.querySelectorAll('#rounds label')].find(l=>l.textContent.startsWith('Holes'))?.querySelector('select'),o=[...s?.options||[]].find(o=>/1.*9/.test(o.textContent)&&!/18/.test(o.textContent));if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true});
+ await until('the choice of holes',()=>{const s=[...document.querySelectorAll('#rounds label')].find(l=>l.textContent.startsWith('Holes'))?.querySelector('select'),o=[...s?.options||[]].find(o=>/1.*9/.test(o.textContent)&&!/18/.test(o.textContent));if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));[...document.querySelectorAll('#rounds label')].find(l=>/Rules of Golf/.test(l.textContent)).querySelector('input').click();return true});
  await press('#rounds','Start');await on(1);
- if(!await page.evaluate(()=>document.body.classList.contains('quiet')&&getComputedStyle(document.getElementById('plays')).display==='none'))throw Error('Live: slopes and heights are not off in a real round');
+ if(!await page.evaluate(()=>document.body.classList.contains('quiet')&&getComputedStyle(document.getElementById('plays')).display==='none'))throw Error('Live: slopes and heights are not off in a round by the Rules of Golf');
+ if(!await page.$('.spot.drive'))throw Error('Live: the plan is not on the map');if(/plays like|iron|Driver,|stock/.test(await shots()))throw Error(`Live: a club is suggested in a round by the Rules of Golf: ${await shots()}`);
  await stand([-122.3,47.6]);await press('#shotlog','Mark tee shot');await says('a place far from the hole to be refused','yards from hole 1');
- await stand([-122.0680,47.3352],90);await press('#shotlog','Distance');await says('a poor location to be refused','only known to within 98 yards');
+ await stand([-122.0680,47.3352],90);await press('#shotlog','Distance');await says('a poor location to be refused','only known to within 98 yards');await until('the shots, to press the map',()=>golfShots.view==='shots'&&!document.querySelector('.spot'));await press('#shotlog','Plan');
  let count=(await round()).holes.length;if(count!==9)throw Error(`Live: the round has ${count} holes, not 9`);
  for(let i=0;i<9;i++){
   await on(i+1);const{tee,mid,green}=await page.evaluate(()=>{const h=golfShots.hole(),a=h.line[0],g=h.green;return{tee:a,mid:a.map((x,k)=>x+(g[k]-x)*.6),green:g}});
-  await stand(tee);await press('#shotlog','Mark tee shot');await until('the first shot',()=>document.querySelectorAll('.log-shots button').length===1);
+  await stand(tee);await press('#shotlog','Mark tee shot');await marked(1);
+  if(i===1){ // the saved plan, then what is left of it from a place past its first target. The saved one does not change
+   if(await page.evaluate(()=>document.querySelectorAll('.spot').length)!==4||!/Left of the pond/.test(await page.$eval('#memo',e=>e.hidden?'':e.textContent)))throw Error('Live: the saved plan is not on the map');
+   const before=await page.evaluate(()=>localStorage.getItem('plans'));await stand([-122.0659,47.3350]);await press('#shotlog','Distance');
+   await until('the plan from the ball',()=>document.querySelectorAll('.spot').length===3&&/^Start to driver point 1\d\d yds/.test(document.getElementById('shots').textContent));
+   await page.focus('.spot.drive');await page.keyboard.press('ArrowUp');await press('#shotlog','Reset');if(await page.evaluate(()=>localStorage.getItem('plans'))!==before)throw Error('Live: planning from the ball changed the saved plan')}
   await stand(mid);if(!i){await press('#shotlog','Distance');await says('the distance to the green','Green: front \\d+, middle \\d+, back \\d+ yards')}
-  await press('#shotlog','Mark shot');await until('the second shot',()=>document.querySelectorAll('.log-shots button').length===2);
+  await press('#shotlog','Mark shot');await marked(2);
   if(i===4){await page.reload(READY);await on(5);const h=(await round()).holes;if(h[4].shots.length!==2||h[3].score!==4)throw Error('Live: the reload lost something');if(!await page.evaluate(()=>document.body.classList.contains('quiet')))throw Error('Live: slopes came back with the reload')}
   await stand(green);await press('#shotlog','Mark shot');await until('the ball on the green',()=>/putts/.test(document.querySelector('.log-say')?.textContent));
   await press('#shotlog','Putts: one more');if(i===6){await page.evaluate(()=>{location.hash='druids-glen-hole-12'});await press('#toast','Back to it');await on(7)}
@@ -461,6 +470,7 @@ async function auto(){
   await page.$eval('#my-rounds',b=>b.click());await press('#rounds','Start a round');
   await until('the choices',()=>{const s=[...document.querySelectorAll('#rounds label')].find(l=>l.textContent.startsWith('Holes'))?.querySelector('select'),o=[...s?.options||[]].find(o=>/1.*9/.test(o.textContent)&&!/18/.test(o.textContent));if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));[...document.querySelectorAll('#rounds label')].find(l=>/automatically/.test(l.textContent)).querySelector('input').click();return true});
   await press('#rounds','Start');await until('the round',()=>golfShots.on&&golfApp.log.ready()&&golfLive.track);
+  await until('the plan with clubs and heights',()=>/plays like \d+ yds, Driver/.test(document.getElementById('shots').textContent)&&!document.body.classList.contains('quiet'));
   const out=await page.evaluate(async()=>{
    let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,gauss=()=>Math.sqrt(-2*Math.log(rnd()))*Math.cos(6.2832*rnd());
    const yd=[1/(111320*1.09361*Math.cos(47.33*Math.PI/180)),1/(111195*1.09361)],move=(p,x,y)=>[p[0]+x*yd[0],p[1]+y*yd[1]];

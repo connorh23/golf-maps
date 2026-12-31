@@ -1,13 +1,14 @@
 // A round while it is being played. The player marks each shot at the ball, and the phone's place is read only then. Loads with rounds.js; the panel on the map is the one in shots.js.
 {
 const KEY='playing',app=golfApp,el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+let here=null,walking=false; // where the player was found last on this hole, until a shot is marked. walking: it comes from the round's own tracking, so the map stays where it is
 let r=null,message='',busy=false,dot=null,auto=null;
 // What app.js needs to go back to the round after a reload: {id, i: the hole, day, quiet, open: it was on the map}
 const note=more=>{try{localStorage.setItem(KEY,JSON.stringify({...JSON.parse(localStorage.getItem(KEY)),...more}))}catch{}},stop=()=>{endAuto();r=null;clearDot();try{localStorage.removeItem(KEY);localStorage.removeItem('track')}catch{}app.quiet(false)};
 const clearDot=()=>{dot?.remove();dot=null};
 const done=h=>h.score!=null;
 
-function begin(round,i){r=round;message='';clearDot();note({id:r.id,i,day:r.played,quiet:!r.practice,open:true});app.quiet(!r.practice);if(r.mode==='auto')startAuto();golfShots.open(r,i)}
+function begin(round,i){r=round;message='';clearDot();note({id:r.id,i,day:r.played,quiet:!!r.rules,open:true});app.quiet(!!r.rules);if(r.mode==='auto')startAuto();golfShots.open(r,i)}
 function start(round){try{localStorage.removeItem(KEY)}catch{}begin(round,0);app.saveForRound(round.course)}
 const next=round=>{const at=round.holes.findIndex(h=>!done(h));return at<0?round.holes.length-1:at};
 function resume(round,i=next(round)){begin(round,Math.min(i,round.holes.length-1))}
@@ -51,7 +52,12 @@ document.addEventListener('visibilitychange',()=>{
 // Everything the phone reports comes in here, and a recorded round can be put in too.
 function feed(f){
  const a=auto;if(!a)return;a.seen=f.t;const l=a.track.at(-1);if(!l||f.t-l[3]>=4)a.track.push([+f.at[0].toFixed(6),+f.at[1].toFixed(6),Math.round(f.acc),f.t]);
- a.wait.push(f);if(now()-a.saved>20)keepTrack();return go();
+ a.wait.push(f);if(now()-a.saved>20)keepTrack();follow(f);return go();
+}
+// The plan starts where the player is, every 10 yards. Not on the green or while a shot of it is being moved.
+function follow(f){
+ if(f.acc>15||golfShots.on!==r||golfShots.view!=='plan'||!app.log.ready()||document.querySelector('.spot:active')||here&&app.yards(here,f.at)<10||app.log.onGreen(f.at)||off(f.at,golfShots.hole().line)>80)return;
+ here=f.at;walking=true;redraw();
 }
 const go=()=>{const a=auto;return a&&(a.run??=take(a).catch(e=>console.warn(e)).finally(()=>{a.run=null}))};
 async function take(a){
@@ -88,8 +94,8 @@ async function find(then){
  try{const f=await locate();if(r!==me)return;
   const hole=golfShots.hole(),d=off(f.at,hole.line);
   if(d>400){message=`You are ${Math.round(d).toLocaleString('en-US')} yards from hole ${hole.n}. Change the hole, or press the map where your ball is.`;return}
-  clearDot();dot=new maplibregl.Marker({element:el('div',{className:'logme'})}).setLngLat(f.at).addTo(app.map);message='';then(f);
- }catch(e){message=e.message}finally{busy=false;if(r===me)redraw()}
+  clearDot();if(golfShots.view!=='plan')dot=new maplibregl.Marker({element:el('div',{className:'logme'})}).setLngLat(f.at).addTo(app.map);message='';here=f.at;walking=false;then(f);
+ }catch(e){message=e.message;golfShots.show('shots')}finally{busy=false;if(r===me)redraw()}
 }
 function far(p){ // the green from here
  const ring=app.log.green(),mid=Math.round(app.yards(p,golfShots.hole().green));if(app.log.onGreen(p))return'You are on the green.';
@@ -105,8 +111,8 @@ function row(round,i){
 }
 window.golfLive={feed,saveTrack,get track(){return auto?.track},start,resume,back,finish,stop,row,done,
  get message(){return message},
- moved(round,i){if(round===r){message='';clearDot();note({i,open:true})}},shown(){if(auto?.wait.length)go()}, // another hole of it is on the map
- edited(){message=''},
+ moved(round,i){here=null;if(round===r){message='';clearDot();note({i,open:true})}},shown(){if(auto?.wait.length)go()}, // another hole of it is on the map
+ edited(){message='';here=null},get here(){return here},get walking(){return walking},
  left(round){if(round!==r)return;clearDot();note({open:false});tiers.say('Your round is still going.',{ms:0,button:'Back to it',run:()=>resume(round,golfShots.index)})}, // the player opened another hole or course
  is:round=>round?.id===r?.id};
 }

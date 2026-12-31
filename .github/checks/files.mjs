@@ -16,6 +16,9 @@ for(const file of['app.js','render.js','tilt.js','contour.js','account.js','sync
   try{execFileSync(process.execPath,['--check',file],{stdio:'pipe'})}catch(e){problems.push(`${file} does not parse:\n${e.stderr}`)}
 }
 
+// No merge was left half done
+for(const file of execFileSync('git',['ls-files','*.js','*.mjs','*.css','*.html','*.md','*.sql','*.yml'],{encoding:'utf8'}).split('\n').filter(f=>f&&!f.startsWith('vendor/')&&existsSync(f)))check(!/^(<{7} |={7}$|>{7} )/m.test(readFileSync(file,'utf8')),`${file} holds merge conflict marks`);
+
 // Local files used by index.html exist, and are relative because the site is served under /golf-maps/
 const html=readFileSync('index.html','utf8');
 for(const [,url] of html.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)="([^"]+)"/g)){

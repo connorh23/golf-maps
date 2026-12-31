@@ -140,7 +140,7 @@ function add(kept,note,live){ // live: a round that starts now. kept: what stays
  const teeRow=field('Tees',tee),thenRow=field('Then',then),nameRow=field('Name',name),parRow=field('Par',par),totalRow=field('Total',total),ratings=ratingRows();let c=null,all=[],turn=0,before=[];
  const way=el('div',{className:'seg'},...[[false,'Hole by hole'],[true,'Just the total']].map(([v,textContent])=>el('button',{type:'button',textContent,onclick:()=>{quick=v;drawWay()}})));way.setAttribute('role','group');way.setAttribute('aria-label','How to enter the score');
  const more=button('Save, add more',()=>make(true)),go=button('',()=>make(false),'main'),other=()=>course.value===OTHER;
- const auto=el('input',{type:'checkbox',disabled:!tiers.auto}),autoRow=el('label',{className:'tick'},auto,el('span',{},'Find my shots automatically',el('small',{textContent:tiers.auto?'Being tested. Your location is read all the time and the screen stays on, which uses a lot of battery. Check the shots afterwards.':'Part of Pro.'}))),place=el('p',{className:'soft'}),practice=el('input',{type:'checkbox'}),practiceRow=el('label',{className:'tick'},practice,el('span',{},'Practice round',el('small',{textContent:'Keeps slopes and heights on. The Rules of Golf don\u2019t allow them in a real round.'})));
+ const auto=el('input',{type:'checkbox',disabled:!tiers.auto}),autoRow=el('label',{className:'tick'},auto,el('span',{},'Find my shots automatically',el('small',{textContent:tiers.auto?'Being tested. Your location is read all the time and the screen stays on, which uses a lot of battery. Check the shots afterwards.':'Part of Pro.'}))),place=el('p',{className:'soft'}),rules=el('input',{type:'checkbox'}),rulesRow=el('label',{className:'tick'},rules,el('span',{},'Play by the Rules of Golf',el('small',{textContent:'Turns off slopes, heights and club suggestions, which Rule 4.3a doesn\u2019t allow during a round. Distances and your saved plans stay.'})));try{rules.checked=localStorage.getItem('rulesRound')==='1'}catch{}
  if(live)quick=false;(auto.onchange=()=>{place.textContent=auto.checked?'The places of your shots are kept with the round. Where you walked stays on this device and is deleted when you finish the round.':'Your location is only read when you press a button for it. The places of your shots are kept with the round.'})();
  const drawWay=()=>{[...way.children].forEach((b,i)=>b.setAttribute('aria-pressed',quick===!!i));totalRow.hidden=more.hidden=!quick;parRow.hidden=!quick||!other();go.textContent=live?'Start':quick?'Save':'Fill in the scorecard'};
  const courses=app.list();choice(course,[...courses.map(c=>[c.id,c.name]),...(live?[]:[[OTHER,'A course that isn\u2019t listed']])],kept?.course||(courses.some(c=>c.id===now?.id)?now.id:courses[0].id));
@@ -169,9 +169,9 @@ function add(kept,note,live){ // live: a round that starts now. kept: what stays
   const sum=+total.value,low=holes.length*2,high=holes.length*MAX.score;if(quick&&!(Number.isInteger(sum)&&sum>=low&&sum<=high))return no(`Type the total score, ${low} to ${high}.`,total);
   const p=+par.value,parOk=Number.isInteger(p)&&p>=holes.length*3&&p<=holes.length*5;if(quick&&other()&&par.value.trim()&&!parOk)return no(`Par for ${holes.length} holes is ${holes.length*3} to ${holes.length*5}.`,par);
   const rating=ratings.get();if(rating===undefined)return no('The course rating is a number like 72.4, and the slope is 55 to 155. Leave both empty if you don\u2019t have them.',ratings.rows[1].querySelector('[aria-invalid=true],input'));
-  const r={v:1,id:crypto.randomUUID(),course:c?.id||null,name:c?.name||called,played:date.value,tee:teeUsed,mode:live?'manual':'past',done:!live,...(live&&practice.checked?{practice:true}:{}),...(live&&auto.checked?{mode:'auto'}:{}),at:Date.now(),total:quick?sum:null,par:quick&&other()&&parOk?p:null,rating,
+  const r={v:1,id:crypto.randomUUID(),course:c?.id||null,name:c?.name||called,played:date.value,tee:teeUsed,mode:live?'manual':'past',done:!live,...(live&&rules.checked?{rules:true}:{}),...(live&&auto.checked?{mode:'auto'}:{}),at:Date.now(),total:quick?sum:null,par:quick&&other()&&parOk?p:null,rating,
    holes:holes.map(h=>({...h,score:null,putts:null,pen:0,shots:[],at:0}))};
-  if(live){await save(r);if(failed)return;box.close();golfLive.start(r);return}
+  if(live){try{localStorage.setItem('rulesRound',rules.checked?'1':'0')}catch{}await save(r);if(failed)return;box.close();golfLive.start(r);return}
   if(!quick){card(r,'',true);save(r);return}
   const stay={course:course.value,date:date.value,first:first.value,then:then.value,tee:tee.value,name:called,par:par.value,rating};go.disabled=more.disabled=true;await save(r);if(failed)return go.disabled=more.disabled=false;
   if(!another)return list();
@@ -180,7 +180,7 @@ function add(kept,note,live){ // live: a round that starts now. kept: what stays
  }
  total.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();make(true)}};
  const dateRow=field('Date',date);if(live)way.hidden=dateRow.hidden=true;
- show(live?'Start a round':'Add a past round',[way,el('div',{className:'rounds-form'},field('Course',course),nameRow,known,dateRow,field('Holes',first),thenRow,teeRow,totalRow,parRow,...ratings.rows),...(live?[practiceRow,...(tiers.on.auto?[autoRow]:[]),place]:[])],[button('Back',list),more,go]);
+ show(live?'Start a round':'Add a past round',[way,el('div',{className:'rounds-form'},field('Course',course),nameRow,known,dateRow,field('Holes',first),thenRow,teeRow,totalRow,parRow,...ratings.rows),...(live?[rulesRow,...(tiers.on.auto?[autoRow]:[]),place]:[])],[button('Back',list),more,go]);
  const fresh=!!kept;load();if(note){tell(note)}if(fresh)date.focus();
  mineHere().then(l=>{before=l.filter(r=>!r.course).sort((a,b)=>b.at-a.at);known.replaceChildren(...[...new Set(before.map(r=>r.name))].map(value=>el('option',{value})))},()=>{});
 }
