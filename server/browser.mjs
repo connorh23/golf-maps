@@ -21,6 +21,7 @@ const CLERK = `window.Clerk={load:()=>new Promise(r=>setTimeout(r,+localStorage.
 async function device(name) {
   const page = await (await browser.createBrowserContext()).newPage(); await page.setViewport({ width: 1300, height: 800 });
   page.on('pageerror', e => problems.push(`${name}: ${e.message}`)); page.on('dialog', d => d.dismiss());
+  page.on('console', m => { if (/warn|error/.test(m.type())) heard.push(`${name}: ${m.text().slice(0, 200)}`); }); latest = page;
   const files = []; page.on('response', r => { const p = new URL(r.url()).pathname; if (/^\/(topo|scene|api)\//.test(p)) files.push(`${r.status()} ${p}`); });
   await page.exposeFunction('clerkToken', id => sign(id)); await page.setRequestInterception(true);
   page.on('request', r => { const u = new URL(r.url()); if (/clerk/.test(u.hostname)) r.respond({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: u.pathname.includes('clerk-js') ? CLERK : '' }); else r.continue(); });
@@ -31,8 +32,11 @@ async function device(name) {
     click: id => page.$eval('#' + id, b => b.click()),
     plans: keys => until(`the plans ${keys}`, k => Object.keys(JSON.parse(localStorage.getItem('plans')) || {}).sort().join() === k, [...keys].sort().join()) };
 }
+// What the newest page was doing, for the message when the server did not get something.
+let latest; const heard = [];
+const doing = async () => JSON.stringify([await Promise.race([latest.evaluate(() => ({ at: golfApp.at(), plans: Object.keys(JSON.parse(localStorage.getItem('plans')) || {}), synced: localStorage.getItem('synced'), tier: tiers.tier, save: document.getElementById('save').textContent, ask: document.getElementById('ask')?.textContent, toast: document.getElementById('toast')?.textContent, hidden: document.hidden, ms: Math.round(performance.now()), asked: performance.getEntriesByType('resource').filter(r => r.name.includes('/api/')).map(r => [r.name.split('/api/')[1], Math.round(r.startTime), Math.round(r.duration), r.responseStatus]) })), new Promise(r => setTimeout(r, 5000, 'the page does not answer'))]).catch(e => e.message), problems, heard.filter(t => !/ReadPixels/.test(t)).slice(-8)]);
 const held = async () => Object.keys((await (await fetch(local.home + '/api/data', { headers: { authorization: `Bearer ${sign('user_1')}` } })).json()).items);
-const server = async (what, test) => { for (let i = 0; ; i++) { const h = await held(); if (test(h)) return; if (i > 40) throw Error(`The server should hold ${what}, and has: ${h}`); await new Promise(r => setTimeout(r, 250)); } };
+const server = async (what, test) => { for (let i = 0; ; i++) { const h = await held(); if (test(h)) return; if (i > 40) throw Error(`The server should hold ${what}, and has: ${h}. The page: ${await doing()}`); await new Promise(r => setTimeout(r, 250)); } };
 const has = c => h => h.filter(k => k.startsWith('plan.')).join() === c.map(([c, n]) => `plan.${key(c)}${n}`).join();
 try {
   // Sign-in that takes longer than the hole to load: a guest who opens a link to a locked hole still gets the note about terrain.
