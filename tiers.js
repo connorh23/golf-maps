@@ -257,6 +257,7 @@ const api=window.tiers={trying,ready:new Promise(r=>arrived=r),unreachable:()=>a
   if(t==='pro')put('endTold',null);if(was!==t)dispatchEvent(new CustomEvent('tier'));arrived();drawTier();
   if(t==='pro'&&was==='free'&&person)accountSync.now(); // sends the plans that were over the limit
   if(!person&&(first||out))askToKeep();
+  if(first&&window.golfApp?.at().key)holeOpened(); // a hole that opened before the account was known
   if(synced)finish();
  },
  // The Sign in button. With the Account page on, signing in is confirmed with a note.
