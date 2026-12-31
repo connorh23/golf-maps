@@ -14,7 +14,7 @@ const READY = { waitUntil: 'domcontentloaded' }; // every step then waits for wh
 const problems = [], key = c => `${c.id}/0/`, holeOf = (c, n) => `#${c.id}-hole-${n}`;
 
 // Clerk's part: who is signed in is kept in this browser, and a token is signed when asked for.
-const CLERK = `window.Clerk={load:async()=>{},addListener:f=>{Clerk.tell=f;f({user:localStorage.getItem('in')?Clerk.person:null})},
+const CLERK = `window.Clerk={load:()=>new Promise(r=>setTimeout(r,+localStorage.getItem('slow')||0)),addListener:f=>{Clerk.tell=f;f({user:localStorage.getItem('in')?Clerk.person:null})},
  person:{id:'user_1',fullName:'Test golfer',unsafeMetadata:{fav:{'${two.id}':'1'}},delete:async()=>{localStorage.removeItem('in')}},
  get user(){return localStorage.getItem('in')?Clerk.person:null},get session(){return Clerk.user&&{getToken:()=>clerkToken('user_1')}},
  openSignIn:()=>{localStorage.setItem('in','1');Clerk.tell({user:Clerk.person})},mountUserButton:e=>{e.textContent='Test golfer'},unmountUserButton:e=>{e.textContent=''}}`;
@@ -35,6 +35,11 @@ const held = async () => Object.keys((await (await fetch(local.home + '/api/data
 const server = async (what, test) => { for (let i = 0; ; i++) { const h = await held(); if (test(h)) return; if (i > 40) throw Error(`The server should hold ${what}, and has: ${h}`); await new Promise(r => setTimeout(r, 250)); } };
 const has = c => h => h.filter(k => k.startsWith('plan.')).join() === c.map(([c, n]) => `plan.${key(c)}${n}`).join();
 try {
+  // Sign-in that takes longer than the hole to load: a guest who opens a link to a locked hole still gets the note about terrain.
+  const g = await device('Slow sign-in'); await g.page.goto(local.home + '/limits.js', READY); await g.page.evaluate(() => localStorage.setItem('slow', '8000'));
+  await g.open(one, 4); await g.until('the note at a locked hole', () => /Terrain is free on holes 1, 2 and 3/.test(document.getElementById('toast')?.textContent)); await g.page.close();
+  console.log('✓ A link to a locked hole with a slow sign-in');
+
   const a = await device('First device');
   await a.open(one, 1); await a.until('heights on a sample hole', () => /plays like/.test(document.getElementById('shots').textContent));
   await a.click('sign-in'); await a.until('the favorite Clerk held', id => document.querySelector(`#list .star[data-k="${id}"]`)?.getAttribute('aria-pressed') === 'true', two.id);
