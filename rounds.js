@@ -107,7 +107,8 @@ async function list(){
  const row=r=>{const s=result(r),bad=r.holes.filter(wrong),n=r.holes.length,to=toPar(s.to);
   return el('li',{},el('button',{type:'button',onclick:()=>card(r)},el('span',{},el('b',{textContent:r.name}),el('small',{textContent:[day(r.played),r.tee&&r.tee.name+' tees',s.typed||s.played===n?`${n} holes`:s.played?`${s.played} of ${n} holes scored`:'no scores yet',s.allPutts&&`${s.putts} putts`,bad.length&&`check hole ${bad.map(h=>h.n).join(', ')}`].filter(Boolean).join(', ')})),
    el('span',{className:'total'},el('b',{className:'num',textContent:s.any?s.score:'\u2013'}),el('small',{textContent:to}))))};
- show('My rounds',[all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft',textContent:'Rounds are saved in this browser.'})],
+ const brief=golfHandicap.brief(all),handicap=el('button',{type:'button',className:'handicap-row',onclick:()=>golfHandicap.open()},el('span',{},el('b',{textContent:'Handicap'}),el('small',{textContent:brief?tiers.on.estimate&&brief[1]==='estimate'?'Estimated, not official':'Official':tiers.on.estimate?'Your official number, and an estimate from your rounds':'Your official number over time'})),el('b',{className:'num',textContent:brief?brief[0]:''}));
+ show('My rounds',[handicap,all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft',textContent:'Rounds are saved in this browser.'})],
   [button('Close',()=>box.close()),button('Add a past round',()=>{if(tiers.roundsFull(all.length))box.close();else add()},'main')]);
 }
 
@@ -220,5 +221,11 @@ function card(r,note,fresh){
    draw();save(r)};
  },()=>{});
 }
-window.golfRounds={open:list,card,result,save,tally,get saving(){return!!writing}}; // saving: for the site checks
+// Gives rounds without a rating the one of their tees, for men or for women. Returns how many got one.
+async function fill(rounds,who){
+ let n=0;for(const r of rounds)try{const c=await app.load(r.course),k=r.holes[0].k,g=r.holes.every(h=>h.k===k)&&asRating(teesOf(c,k).find(t=>t.id===r.tee?.id),who);if(g){r.rating=g;await save(r);n++}}catch{}
+ return n;
+}
+const kit={el,button,field,day,today,show,tell,list,fill,rounds:async()=>{await writing;return store.all()}}; // for handicap.js
+window.golfRounds={open:list,card,result,kit,save,tally,get saving(){return!!writing}}; // saving: for the site checks
 }

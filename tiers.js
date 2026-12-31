@@ -3,7 +3,7 @@
 // These checks only steer the app. Anyone can get around them in their own browser, so what matters for money is checked again on the server.
 {
 const L=golfLimits,mode=new URLSearchParams(location.search).get('try');
-const trying=!L.on.pro&&['guest','free','pro'].includes(mode),on=trying?{limits:true,prompts:true,data:true,rounds:true,pro:true}:L.on;
+const trying=!L.on.pro&&['guest','free','pro'].includes(mode),on=trying?{limits:true,prompts:true,data:true,rounds:true,estimate:L.on.estimate,pro:true}:L.on;
 // A trial run keeps everything apart from the player's real data: it swaps localStorage for a copy that lives in this tab.
 if(trying){
  const P='try.',real=sessionStorage,keys=()=>Object.keys(real).filter(k=>k.startsWith(P));
@@ -203,7 +203,7 @@ function askToKeep(){
 }
 async function wipe(){
  leaving=true;accountSync.clear();if(!trying)await new Promise(r=>{const d=indexedDB.deleteDatabase('dogleg-rounds');d.onsuccess=d.onerror=d.onblocked=r;setTimeout(r,2000)});
- for(const k of['rounds','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
+ for(const k of['rounds','handicap','rated','pending','kept','tier','notes','told','back','endTold','lockTold'])put(k,null);location.reload();
 }
 
 const TIER_NAMES={guest:'Guest',free:'Free',pro:'Pro'};

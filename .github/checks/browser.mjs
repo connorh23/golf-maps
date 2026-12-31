@@ -17,7 +17,7 @@ const server=createServer(async(req,res)=>{
   const file=normalize(join(root,path.replace(/^\/golf-maps\//,'')||'index.html'));
   try{
     if(!path.startsWith('/golf-maps/')||!file.startsWith(normalize(root+sep)))throw 0;
-    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);if(file.endsWith('limits.js')&&req.headers['x-fake-clerk'])body=body.toString().replace(/\b(limits|prompts|data|rounds):false/g,'$1:true');res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
+    let body=await readFile(file);if(file.endsWith('account.js'))body=body.toString().replace(KEY_LINE,`const CLERK_KEY='${req.headers['x-fake-clerk']?FAKE_KEY:''}';`);if(file.endsWith('limits.js')&&req.headers['x-fake-clerk'])body=body.toString().replace(/\b(limits|prompts|data|rounds|estimate):false/g,'$1:true');res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream'}).end(body);
   }catch{res.writeHead(404).end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -372,8 +372,44 @@ async function shots(){
  await page.close();
  console.log('\u2713 Shots');
 }
+// The handicap: the sums against cases worked out by hand, then the window with its chart, and no estimate where its switch is off.
+async function handicap(){
+ const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Handicap: ${e.message}`));
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Handicap: timed out waiting for ${what}. Window: "${await page.$eval('#rounds',e=>e.innerText).catch(()=>'')}"`)}};
+ const is=(what,got,want)=>{if(JSON.stringify(got)!==JSON.stringify(want))throw Error(`Handicap: ${what}: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)};
+ const press=async t=>until(`the button "${t}"`,t=>{const b=[...document.querySelectorAll('#rounds button')].find(b=>b.textContent===t||b.querySelector('b')?.textContent===t);b?.click();return!!b},t);
+ const open=async()=>{await until('the course list',()=>document.querySelectorAll('#list li').length>9);await page.$eval('#my-rounds',b=>b.click());await until('My rounds',()=>document.querySelector('.handicap-row'))};
+ await page.goto(`${base}?try=pro`,READY);await open();await press('Handicap');await until('the window',()=>document.querySelector('.official-form'));
+ if(/estimate/i.test(await page.$eval('#rounds',e=>e.textContent)))throw Error('Handicap: the estimate shows while its switch is off');
+ await page.setRequestInterception(true);page.on('request',r=>r.continue(new URL(r.url()).pathname.endsWith('/limits.js')?{headers:{...r.headers(),'x-fake-clerk':'1'}}:{}));
+ await page.goto(`${base}?try=pro&on`,READY);await open();
+ const sums=await page.evaluate(()=>{
+  const total=(day,total,n=18,rating={cr:72,slope:113})=>({id:day,played:day,at:1,total,rating,holes:Array.from({length:n},(_,i)=>({n:i+1,par:null,hcp:null,score:null}))}),value=l=>golfHandicap.work(l,r=>r.total).value;
+  const d=n=>`2026-01-${String(n).padStart(2,'0')}`,many=l=>l.map((s,i)=>total(d(i+1),s));
+  // Par 4s with the holes' order. Three rounds of 90 make a difference of 18 each, so 16 before the fourth: 16 strokes, and a 12 on the hardest hole counts as 7.
+  const holes=(day,scores)=>({id:day,played:day,at:1,total:scores.reduce((a,b)=>a+b),rating:{cr:72,slope:113},holes:scores.map((score,i)=>({n:i+1,par:4,hcp:i+1,score}))}),w=l=>golfHandicap.work(l,r=>r.total);
+  return[value(many([90,95])),value(many([90,95,88])),value(many([90,95,88,87])),value(many([90,95,88,87,86])),value(many([90,95,88,87,86,85])),value(many([...Array(12).fill(100),...Array(8).fill(82)])),value(many([82,...Array(20).fill(100)])),
+   value([total(d(1),45,9),total(d(2),46,9),total(d(3),90),total(d(4),92)]),value([total(d(1),90),total(d(2),90),total(d(3),90,18,null)]),
+   w([...many([90,90,90]),holes(d(4),[12,...Array(17).fill(4)])]).rounds[3].adjusted,w([holes(d(1),[12,...Array(17).fill(4)])]).rounds[0].adjusted,w([...many([90,90,90]),holes(d(4),[...Array(17).fill(4),12])]).rounds[3].adjusted,
+   golfHandicap.read('+1.2'),golfHandicap.read('12.4'),golfHandicap.read('60'),golfHandicap.say(-1.2)];
+ });
+ // The nines make 45+46=91, so 19, 18 and 20: the lowest, 18, less 2.
+ is('the sums',sums,[null,14,14,14,12.5,10,28,16,null,75,77,74,-1.2,12.4,null,'+1.2']);
+ await page.evaluate(()=>{const holes=()=>Array.from({length:18},(_,i)=>({k:0,n:i+1,par:4,yds:400,hcp:i+1,score:null,putts:null,pen:0,shots:[],at:0})),all={};
+  [90,95,88,84,86].forEach((total,i)=>{const id='r'+i;all[id]={v:1,id,course:'druids-glen',name:'Druid\u2019s Glen',played:`2026-0${i+3}-10`,tee:{id:'gold',name:'Gold'},mode:'past',done:true,at:i,total,par:null,rating:i<4?{who:'own',cr:72,slope:113}:null,holes:holes()}});localStorage.setItem('rounds',JSON.stringify(all))});
+ await page.reload(READY);await open();is('the row',await page.$eval('.handicap-row',e=>e.textContent),'HandicapEstimated, not official11.0');
+ await press('Handicap');await until('the chart',()=>document.querySelectorAll('.chart .pt').length===2);
+ await press('Use men\u2019s ratings');await until('the round that now counts',()=>document.querySelectorAll('.chart .pt').length===3);
+ await page.type('.official-form input','99');await press('Add');await until('a refusal',()=>/from 0 to 54/.test(document.querySelector('.say').textContent));
+ await page.$eval('.official-form input',e=>{e.value='13.1'});await press('Add');await until('both lines',()=>document.querySelectorAll('.chart .line').length===2&&document.querySelector('.figures .num').textContent==='13.1');
+ is('how it is kept',await page.evaluate(()=>/^[0-9a-z]+:3n$/.test(localStorage.getItem('handicap'))),true);
+ const v=()=>page.$$eval('.figures .num',l=>l.at(-1).textContent),was=await v();
+ await page.evaluate(()=>[...document.querySelectorAll('.handicap li button')].find(b=>/Jun 10/.test(b.textContent)).click());await press('Delete');await press('Handicap');await until('another estimate without that round',w=>document.querySelectorAll('.figures .num')[1]?.textContent!==w,was);
+ await page.close();
+ console.log('\u2713 Handicap');
+}
 try{
-  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots},only=process.argv.slice(2); // name some to run just those
+  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap},only=process.argv.slice(2); // name some to run just those
   for(const[name,run]of Object.entries(parts))if(!only.length||only.includes(name))await run();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();
