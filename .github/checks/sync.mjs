@@ -14,11 +14,11 @@ function account(max=8192){
   return a;
 }
 function browser(){
-  const kept=new Map(),notes=[];
+  const kept=new Map(),notes=[],heard={};
   const localStorage={getItem:k=>kept.has(k)?kept.get(k):null,setItem:(k,v)=>void kept.set(k,String(v)),removeItem:k=>void kept.delete(k)};
-  const box={localStorage,TextEncoder,setTimeout,clearTimeout,console:{warn(){}},document:{addEventListener(){},hidden:false},addEventListener(){},CustomEvent:class{constructor(type,o){this.type=type;this.detail=o?.detail}},dispatchEvent:e=>{if(e.type==='account-note')notes.push(e.detail.text)}};
+  const box={localStorage,TextEncoder,setTimeout,clearTimeout,console:{warn(){}},document:{addEventListener(){},hidden:false},addEventListener:(t,f)=>{heard[t]=f},CustomEvent:class{constructor(type,o){this.type=type;this.detail=o?.detail}},dispatchEvent:e=>{if(e.type==='account-note')notes.push(e.detail.text)}};
   box.window=box;vm.runInNewContext(code,box);
-  const b={notes,clear:()=>box.accountSync.clear(),get:k=>JSON.parse(kept.get(k)??'null'),set:(k,v)=>kept.set(k,JSON.stringify(v)),
+  const b={notes,click:()=>heard.click(),start:(id,store)=>box.accountSync.start(id,store),stop:()=>box.accountSync.stop(),clear:()=>box.accountSync.clear(),get:k=>JSON.parse(kept.get(k)??'null'),set:(k,v)=>kept.set(k,JSON.stringify(v)),
     async sync(id,store){box.accountSync.stop();box.accountSync.start(id,store);await wait(15);box.accountSync.stop()}};
   return b;
 }
@@ -57,6 +57,11 @@ export async function syncProblems(){
   const saved=structuredClone(store.data);A.clear();await A.sync('u1',store);
   is('emptying a browser and signing in again deletes nothing from the account',store.data,saved);
   is('and brings everything back',A.get('plans')?.['x/0/3'].note,'newer');
+
+  // Saved while a sync is still sending: the plan goes out with the next one, without waiting for another change.
+  const slow=account(),quick=slow.patch,E=browser();slow.patch=async p=>{await wait(40);await quick(p)};
+  E.set('rendering',1);E.start('u4',slow);await wait(15);E.set('plans',{'x/0/1':plan('saved during a sync')});E.click();await wait(1500);E.stop();
+  is('a plan saved during a sync reaches the account',Object.keys(slow.data.plan?.x??{}),['0/1']);
 
   for(const max of[8192,7000]){
     const full=account(max),D=browser(),many={};for(let i=1;i<=120;i++)many[`the-golf-club-at-newcastle/0/${i}`]=plan('n'.repeat(80),1.7e12+i*1000);
