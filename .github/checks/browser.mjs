@@ -107,6 +107,7 @@ async function visit(size,label){
   await page.$eval('.tree-tip .dim',b=>b.click());
   await until('its circle to dim',()=>document.querySelector('.tree-tip .dim').textContent==='Brighten circle'&&JSON.parse(localStorage.getItem('dimmed')).length===1);
   await page.$eval('.tree-tip .shut',b=>b.click());
+  await page.evaluate(()=>localStorage.removeItem('dimmed')); // the next window starts with every circle bright
   if(await page.$('.tree-tip'))throw Error(`${label}: the note about a tree does not close`);
   await page.$eval('#cards',b=>b.click());
   await until('every shot card open',()=>document.querySelectorAll('.yds.open').length===document.querySelectorAll('.yds').length);
