@@ -52,7 +52,7 @@ try {
   const syncFile = join(root, 'sync.js');
   let who = 'sync', old = {};
     const clerk = { session: { getToken: async () => token(who) }, user: { get unsafeMetadata() { return old; } } };
-    const { store } = new Function('fetch', 'golfLimits', 'window', 'Clerk', readFileSync(join(root, 'cloud.js'), 'utf8') + ';return cloud')((p, o) => fetch(`${URL_}/${p}`, o), { api: 'api/' }, { Clerk: clerk }, clerk);
+    const { store } = new Function('fetch', 'golfLimits', 'window', 'Clerk', 'location', readFileSync(join(root, 'cloud.js'), 'utf8') + ';return cloud')((p, o) => fetch(`${URL_}/${p}`, o), { api: 'api/' }, { Clerk: clerk }, clerk, { href: URL_ });
     const device = (edit = x => x) => { const kept = new Map(), box = { localStorage: { getItem: k => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, String(v)), removeItem: k => void kept.delete(k) }, TextEncoder, setTimeout, clearTimeout, console, document: { addEventListener() {}, hidden: false }, addEventListener() {}, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o?.detail; } }, dispatchEvent(e) { if (e.type === 'account-refused') told.push(...e.detail); } }, told = []; box.window = box; vm.runInNewContext(edit(readFileSync(syncFile, 'utf8')), box);
       return { kept, told, sync: async () => { box.accountSync.start(who, store); await new Promise(r => setTimeout(r, 600)); box.accountSync.stop(); } }; };
     const A = device(), B = device(), plan = { tee: [-122.1, 47.6], drive: [-122.2, 47.7], green: [-122.3, 47.8], note: 'left', at: 1.7e12 };
