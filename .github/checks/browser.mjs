@@ -103,6 +103,8 @@ async function visit(size,label){
   if(!await page.evaluate(()=>[...document.querySelectorAll('.yds')].every(e=>e.querySelector('.brief .num').textContent===/(\d+) yards/.exec(e.getAttribute('aria-label'))[1])))throw Error(`${label}: a small shot card does not show the actual distance`);
   const off=await page.evaluate(()=>[...document.querySelectorAll('.yds')].map(e=>{const s=e.getAttribute('aria-label'),m=/(\d+) yds (over stock|under stock|past your)/.exec(s);return{s,want:m?(m[2]==='under stock'?'\u2212':'+')+m[1]:/Stock \d+ yds/.test(s)?'':'a stock distance',shown:e.querySelector('.over')?.textContent||''}}).filter(c=>c.want!==c.shown));
   if(off.length)throw Error(`${label}: a shot card does not show how far the shot is from the club's stock distance: ${JSON.stringify(off)}`);
+  const marks=await page.evaluate(()=>{const want=[...document.querySelectorAll('.yds')].map(e=>/(\d+) yards, plays like (\d+)/.exec(e.getAttribute('aria-label'))).filter(m=>m&&Math.abs(m[2]-m[1])>=3).map(m=>`${+m[2]>+m[1]?'\u25b2':'\u25bc'} plays ${m[2]}`);return{want:want.sort(),shown:[...document.querySelectorAll('.plays:not([hidden]) span')].map(e=>e.textContent).sort()}});
+  if(!marks.want.length||String(marks.want)!==String(marks.shown))throw Error(`${label}: the plays-like marks do not match the shots: ${JSON.stringify(marks)}`);
   await page.$eval('.yds.bad',b=>b.click());
   await until('the scorecard a pressed shot card opens into',()=>/ ft trees? in the way$/.test(document.querySelector('.yds.open .strip.hit')?.textContent)&&document.querySelectorAll('.yds.open').length===1);
   // Bent a little more at a time, the drive comes to pass just over a tree.
