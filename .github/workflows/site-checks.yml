@@ -34,5 +34,7 @@ jobs:
         run: npm ci --prefix server
       - name: Check the server
         run: node server/test.mjs
+      - name: Check the dashboard
+        run: node server/office-test.mjs
       - name: Open the site with its server in Chrome
         run: node server/browser.mjs

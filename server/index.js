@@ -128,7 +128,9 @@ async function dropRound(env, user, id) {
 }
 
 // ---- Payments ----
-const stripe = env => new Stripe(env.STRIPE_SECRET_KEY, { httpClient: Stripe.createFetchHttpClient(), ...(env.STRIPE_TEST_HOST ? { host: env.STRIPE_TEST_HOST, port: env.STRIPE_TEST_PORT, protocol: 'http' } : {}) });
+// The staging copy only ever talks to Stripe's test mode, so a live key put there by mistake is refused.
+const stripe = env => { if (env.SWITCHES === 'all' && /_live_/.test(env.STRIPE_SECRET_KEY)) throw Error('Staging has a live Stripe key. Replace it with a test key, and roll the live one'); return stripeAt(env, env.STRIPE_SECRET_KEY); };
+export const stripeAt = (env, key) => new Stripe(key, { httpClient: Stripe.createFetchHttpClient(), ...(env.STRIPE_TEST_HOST ? { host: env.STRIPE_TEST_HOST, port: env.STRIPE_TEST_PORT, protocol: 'http' } : {}) });
 const customerOf = async (env, user) => (await env.DB.prepare("SELECT customer_id FROM entitlements WHERE user_id = ? AND source = 'stripe'").bind(user).first())?.customer_id;
 
 // Keeps what Stripe says about a subscription. An old, ended one can't switch off a new one, and an ended one never brings back a deleted player.
@@ -154,7 +156,7 @@ async function checkout(request, env, user, home) {
   const { every = 'year' } = await request.json().catch(() => ({}));
   if (every !== 'year' && every !== 'month') return fail(400, 'every');
   if (await proUntil(env, user) > now()) return fail(409, 'already-pro'); // never sell someone a second subscription
-  if (env.TRIAL_PAY === '1') {
+  if (env.TRIAL_PAY === '1' && !env.STRIPE_SECRET_KEY) { // staging, until it has a Stripe test key
     await env.DB.prepare("INSERT INTO entitlements (user_id, source, status, pro_until) VALUES (?1, 'trial', 'active', ?2) ON CONFLICT DO UPDATE SET status = 'active', pro_until = excluded.pro_until").bind(user, now() + 86400).run();
     return reply({ url: home + '/?pro=welcome' });
   }
@@ -165,7 +167,8 @@ async function checkout(request, env, user, home) {
   const customer = await customerOf(env, user);
   const session = await stripe(env).checkout.sessions.create({
     mode: 'subscription', line_items: [{ price, quantity: 1 }], client_reference_id: user,
-    ...(customer ? { customer } : {}), subscription_data: { metadata: { user_id: user } },
+    automatic_tax: { enabled: true }, // needs Stripe Tax switched on, or Stripe refuses to open the page
+    ...(customer ? { customer, customer_update: { address: 'auto' } } : {}), subscription_data: { metadata: { user_id: user } },
     success_url: `${home}/?pro=welcome`, cancel_url: `${home}/?pro=cancelled`,
   });
   await env.DB.prepare('INSERT INTO checkouts (user_id, session_id, at) VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET session_id = excluded.session_id, at = excluded.at').bind(user, session.id, now()).run();
@@ -182,13 +185,24 @@ async function portal(env, user, home) {
   if (!customer) return fail(404, 'no-subscription');
   return reply({ url: (await stripe(env).billingPortal.sessions.create({ customer, return_url: `${home}/?pro=billing` })).url });
 }
+// A full refund of the latest payment ends the subscription, and Pro with it. Stripe alone would keep it running and charge again. A part refund, or one for an earlier period, changes nothing.
+async function refundedSub(env, id) {
+  const s = stripe(env), charge = await s.charges.retrieve(id), pi = charge.payment_intent;
+  if (!charge.refunded || !pi) return null;
+  const paid = (await s.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: typeof pi === 'string' ? pi : pi.id }, limit: 1 })).data[0]; if (!paid) return null;
+  const invoice = await s.invoices.retrieve(typeof paid.invoice === 'string' ? paid.invoice : paid.invoice.id), ref = invoice.parent?.subscription_details?.subscription; if (!ref) return null;
+  const sub = await s.subscriptions.retrieve(typeof ref === 'string' ? ref : ref.id), last = sub.latest_invoice;
+  if (!sub.metadata.user_id || (typeof last === 'string' ? last : last?.id) !== invoice.id) return null;
+  return ['canceled', 'incomplete_expired'].includes(sub.status) ? sub : s.subscriptions.cancel(sub.id);
+}
 // Messages can come twice or out of order, so the message only says "look again": the subscription is always read fresh from Stripe.
 async function stripeHook(request, env) {
   let event;
   try { event = await stripe(env).webhooks.constructEventAsync(await request.text(), request.headers.get('stripe-signature') ?? '', env.STRIPE_WEBHOOK_SECRET, undefined, Stripe.createSubtleCryptoProvider()); } catch { return fail(400, 'signature'); }
-  if (!event.type.startsWith('customer.subscription.')) return reply({ ok: true });
+  const refund = event.type === 'charge.refunded';
+  if (!refund && !event.type.startsWith('customer.subscription.')) return reply({ ok: true });
   if (await env.DB.prepare('SELECT 1 FROM events WHERE id = ?').bind(event.id).first()) return reply({ ok: true, repeat: true });
-  const sub = await stripe(env).subscriptions.retrieve(event.data.object.id), user = sub.metadata.user_id;
+  const sub = refund ? await refundedSub(env, event.data.object.id) : await stripe(env).subscriptions.retrieve(event.data.object.id), user = sub?.metadata.user_id;
   if (!user) return reply({ ok: true });
   await env.DB.batch([ // both or neither, so a failure is retried by Stripe
     record(env, sub, user),
@@ -207,7 +221,7 @@ async function stopPaying(env, user) {
 // Stops the payments first, then removes what we hold.
 async function forget(env, user) {
   await stopPaying(env, user);
-  await env.DB.batch(['items', 'rounds', 'entitlements', 'players', 'checkouts'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user)));
+  await env.DB.batch([...['items', 'rounds', 'entitlements', 'players', 'checkouts'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user)), env.DB.prepare('UPDATE office_log SET user_id = NULL WHERE user_id = ?').bind(user)]);
   return reply({ ok: true });
 }
 // The app calls DELETE /api/data itself. This message from Clerk covers accounts deleted in other ways.

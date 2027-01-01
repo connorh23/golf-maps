@@ -78,10 +78,11 @@ GitHub Pages serves the public site and has no server. The same app also runs on
 
 | Copy | Address starts with | Gets a new version | Switches |
 | --- | --- | --- | --- |
-| Staging | `dogleg-staging` | By itself, after every merge | All on, with a pretend payment, and an End Pro button on the Account page |
+| Staging | `dogleg-staging` | By itself, after every merge | All on, with a pretend payment until it has a Stripe test key, and an End Pro button on the Account page |
 | Production | `dogleg` | By hand, until a domain points at it | Those in `limits.js` |
 
-- `index.js` checks who is signed in, hands out the map files, keeps saved items in a database and enforces the limits. Payments wait for the Stripe keys: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE` (yearly) and `STRIPE_PRICE_MONTH`. Stripe sends players back to `/?pro=welcome` or `/?pro=cancelled`, and `cloud.js` then opens the hole they left.
+- `index.js` checks who is signed in, hands out the map files, keeps saved items in a database and enforces the limits. Payments wait for the Stripe keys: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE` (yearly) and `STRIPE_PRICE_MONTH`, all saved as secrets of the Worker, because a deployment clears plain variables. Staging refuses a live key. Stripe Tax has to be on, or the payment page doesn't open. The webhook is `/api/stripe-webhook`, with the events `customer.subscription.created`, `.updated`, `.deleted` and `charge.refunded`: a full refund of the latest payment ends the subscription and Pro. Stripe sends players back to `/?pro=welcome` or `/?pro=cancelled`, and `cloud.js` then opens the hole they left.
+- `office.js` and `office.html` are the private dashboard: money, players, gifts of Pro and deadlines. It is a Worker of its own (`dogleg-staging-office`) with the same database, and it refuses everyone until **Cloudflare Access** is switched on for it, under Workers & Pages > the Worker > Access. Its optional secrets are `STRIPE_READ_KEY`, a Stripe key that can only read subscriptions, customers, invoices, balance transactions and disputes, and `CLERK_SECRET_KEY`, to find players by email. Refunds are made in Stripe. Keep deadlines and customer data out of this repository.
 - `deploy.mjs` makes the database and storage the first time, uploads the map files that changed, publishes, and checks what a visitor gets. If that fails it goes back to the version before.
 - `migrations/` holds the database tables. Only ever add to them, because an older version of the app may run against them.
 
@@ -94,6 +95,7 @@ A player's first visit to a copy with a server brings over what Clerk held for t
 ```
 npm ci --prefix server
 node server/test.mjs      # the server alone
+node server/office-test.mjs        # the dashboard. With "show" after it, it stays open with made-up players
 node server/browser.mjs   # the app and the server in Chrome
 ```
 
