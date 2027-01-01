@@ -214,7 +214,7 @@ function ballPlan(ball){
   pts=[...at,hole.green].map(at=>({at,shape:null}))}
  fromBall={key,plan:{tee:ball,pts,note:base.note||'',moved:!!kept?.moved,ball:true}};return fromBall.plan;
 }
-function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags])m.remove();closeTree();marked=[];map.getSource('trees').setData(empty);map.getSource('leash').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
+function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags,...playMarks])m.remove();closeTree();marked=[];map.getSource('trees').setData(empty);map.getSource('leash').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];playMarks=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
 let opened=null; // which cards were open, so drawing the same hole again, as when its outlines arrive, does not close them
 function drawPlan(){
  const same=hole&&opened?.key===planKey();opened={key:hole?planKey():'',open:same?(tags.length?tags.map(m=>m.open):opened.open):[]};
@@ -424,12 +424,22 @@ function measure(){
  const say=l=>{const more=[playsLike&&l.up!==null&&`plays like ${l.plays} yds`,named()&&l.club,l.up===null?'':l.up?`${Math.abs(l.up)} ft ${l.up>0?'uphill':'downhill'}`:'level',l.t.shape&&curveName(l.a,l.b,l.t.shape,' yd'),l.t.aim?.name&&'aim at '+l.t.aim.name,l.past||l.off&&l.stock,l.warn].filter(Boolean).join(', ');return`${l.d} yds${more&&` (${more})`}`};
  const from=starts();plan.pts.forEach((t,i)=>followAim(t,from[i]));const legs=plan.pts.map((t,i)=>({t,a:from[i],b:t.at,d:Math.round(yards(from[i],t.at)),up:upTo(from[i],t.at)}));
  for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d;l.off=offStock(k);l.past=pastBag(k)?`${l.off} yds past your ${l.club}`:'';l.stock=k&&named()&&!l.past?l.off?`${Math.abs(l.off)} yds ${l.off>0?'over':'under'} stock ${k.c.yds}`:`Stock ${k.c.yds} yds`:''}
- drawTrees(legs);drawShots(legs);
+ for(const l of legs)playShare.set(l.t,playsLike&&l.up!==null&&l.d&&Math.abs(l.plays-l.d)>=3?l.plays/l.d:1);
+ drawTrees(legs);drawShots(legs);drawMarks(legs);
  while(tags.length>legs.length)tags.pop().remove();
  while(tags.length<legs.length)tags.push(newCard(tags.length).setLngLat(legs[0].a).addTo(map));
  legs.forEach((l,i)=>{tags[i].setLngLat(l.t.card||l.b);tags[i].leg=l;fillCard(tags[i])});drawLeash();
  $('shots').textContent=legs.length>1?`Start to driver point ${say(legs[0])}, then ${legs.slice(1).map((l,i)=>`${say(l)} to the ${pointName(i+1).toLowerCase()}`).join(', then ')}`:`Start to green point ${say(legs[0])}`;
  drawSave();drawRings();placeTags();
+}
+// The plays-like mark of a shot whose slope counts for 3 yards or more: a bar across its line where the same shot would finish on flat ground, past the target uphill and short of it
+// downhill, a stretch from there to the target, true to scale, and the number. When the bar would sit on the target's own ring, only the number shows, with its arrow.
+let playMarks=[];const playShare=new WeakMap(); // for each shot, what it plays like as a share of its real length
+const RING=14,CLEAR=17; // pixels: the edge of a target's ring, and the shortest gap that shows a bar
+function drawMarks(legs){
+ while(playMarks.length>legs.length)playMarks.pop().remove();
+ while(playMarks.length<legs.length){const e=el('div',{className:'plays'},el('i',{className:'gap'}),el('i',{className:'end'}),el('span'));e.setAttribute('aria-hidden','true');playMarks.push(new maplibregl.Marker({element:e}).setLngLat(legs[0].a).addTo(map))}
+ legs.forEach((l,i)=>{const e=playMarks[i].getElement();playMarks[i].setLngLat(l.b);e.hidden=playShare.get(l.t)===1;e.lastChild.textContent=`${l.plays>l.d?'\u25b2':'\u25bc'} plays ${l.plays}`});
 }
 // Shaped shots. A shot can start along an aim line that points away from its target and curve back to it. Dragging the shot line sideways sets the
 // aim point; dragging it back onto the line makes the shot straight again. A shape is kept per shot as t, how far along the shot the aim point sits (0 to 1),
@@ -524,8 +534,9 @@ function setBend(p,s){if(isFar(p)){const from=starts()[plan.pts.indexOf(p)],n=Ma
 // side away from the target line. It keeps ROOM pixels from the start and the target, which would cover it. A straight shot too short on screen to hold a handle shows none.
 const ROOM=38;
 function gripAt(t,from,L){ // L: the length of the shot on screen
- const a=t.shape?.a||0,far=isFar(t),g=far?Math.hypot(...shareOf(from,t.at,t.aim.at)):Math.min(t.grip||1-42/L,straightShare({a})),c=Math.cos(a),side=L*Math.sin(a),gap=Math.sqrt(Math.max(0,ROOM*ROOM-side*side))/L;
- return Math.max(Math.min(.5,ROOM/L),Math.abs(g-c)<gap?c+(g<c?-gap:gap):g);
+ const a=t.shape?.a||0,far=isFar(t),g=far?Math.hypot(...shareOf(from,t.at,t.aim.at)):Math.min(t.grip||1-42/L,straightShare({a})),c=Math.cos(a),side=L*Math.sin(a),gap=Math.sqrt(Math.max(0,ROOM*ROOM-side*side))/L,k=playShare.get(t)??1;
+ const at=Math.abs(g-c)<gap?c+(g<c?-gap:gap):g,short=!a&&!far&&(1-k)*L>CLEAR&&at<1&&at>k-22/L; // on the stretch of a downhill shot's plays-like mark: the handle moves back to where that begins
+ return Math.max(Math.min(.5,ROOM/L),short?k-22/L:at);
 }
 function placeBends(){
  const pts=starts();
@@ -641,9 +652,9 @@ function placeRings(){
  const pts=starts().map(p=>map.project(p));
  let t=ringTags.length;
  for(const g of ringed().reverse()){
-  const at=g.at,p=map.project(at),q=map.project([at[0],at[1]+10/MY/RAD]),px=Math.hypot(q.x-p.x,q.y-p.y)/10,side=SIDES[tags[plan.pts.indexOf(g)]?.side??0];
+  const at=g.at,p=map.project(at),q=map.project([at[0],at[1]+10/MY/RAD]),px=Math.hypot(q.x-p.x,q.y-p.y)/10,side=CARD_SIDES[tags[plan.pts.indexOf(g)]?.side??0];
   const dirs=SIDES.map(([x,y])=>{const L=Math.hypot(x,y);x/=L;y/=L;
-   let cost=6*(x*side[0]+y*side[1])/Math.hypot(...side);for(const o of pts){const X=o.x-p.x,Y=o.y-p.y,l=Math.hypot(X,Y);if(l>1)cost+=Math.max(0,(x*X+y*Y)/l-.6)*30}return{x,y,cost}});
+   let cost=6*(x*side[0]+y*side[1])/Math.hypot(...side);for(const o of pts){const X=o.x-p.x,Y=o.y-p.y,l=Math.hypot(X,Y);if(l>1)cost+=Math.max(0,(x*X+y*Y)/l-.6)*30}const m=playMarks[plan.pts.indexOf(g)];if(m&&!m.getElement().hidden){const[X,Y]=SIDES[m.side??0];cost+=Math.max(0,(x*X+y*Y)/Math.hypot(X,Y)-.6)*30}return{x,y,cost}});
   const d=dirs.reduce((a,b)=>b.cost<a.cost?b:a);
   let last=Infinity;
   for(const r of[...ringsAt(at)].reverse()){const tag=ringTags[--t],e=tag.getElement(),R=r.yds*px,outer=last===Infinity,show=outer||last-R>=18&&R>=22;if(show)last=R;
@@ -653,7 +664,7 @@ function placeRings(){
 }
 // Each shot's label sits right beside the point where the shot ends: above it when there is room, otherwise on whichever side is clear of
 // the shot line, the other markers, the buttons and the edge of the map. It keeps its side until another is clearly better, so it does not jump about.
-const SIDES=[[0,-1],[1,0],[-1,0],[0,1],[1,-1],[-1,-1],[1,1],[-1,1]];
+const SIDES=[[0,-1],[1,0],[-1,0],[0,1],[1,-1],[-1,-1],[1,1],[-1,1]],CARD_SIDES=[...SIDES,...SIDES.filter(s=>s[1])]; // the second row of places for cards, farther from the target, is for when other cards fill the first
 function placeTags(){
  if(!plan||!tags.length)return;
  placeBends();
@@ -671,6 +682,11 @@ function placeTags(){
   return[X,by(y,Math.max(from+h/2,Math.min(to-h/2,y)),h)]};
  const lines=pts.slice(1).map((b,i)=>[pts[i],b]);
  plan.pts.forEach((t,i)=>{if(t.shape){const[a,b]=[starts()[i],t.at],c=endsArc(a,b,t.shape).filter((_,k)=>k%10===0).map(p=>map.project(p));lines.push([pts[i],c[0]],[c[0],c[1]],[c[1],c[2]],[c[2],c[3]],[c[3],c[4]],[c[4],c[5]]);for(const n of[1/3,2/3,1,...OVER]){const f=flight(a,b,t.shape,n).filter((_,k)=>k%10===0).map(p=>map.project(p));for(let k=1;k<f.length;k++)lines.push([f[k-1],f[k]])}for(const q of[c[4],c[5]])blocks.push([q.x-6,q.y-6,q.x+6,q.y+6,45])}}); // c[4] and c[5]: where the shots that curve too much end
+ // The plays-like marks: where each ends on screen, or null when it is too close to the target to draw.
+ const ends=plan.pts.map((t,i)=>{const e=playMarks[i]?.getElement();if(!e||e.hidden)return null;
+  const a=starts()[i],p=pts[i+1],q=map.project(offLine(a,t.at,playShare.get(t),0)),x=q.x-p.x,y=q.y-p.y,L=Math.hypot(x,y),far=L>CLEAR,turn=Math.atan2(y,x),[gap,end]=e.children;gap.hidden=end.hidden=!far;if(!far)return null;
+  gap.style.width=`${L-RING}px`;gap.style.transform=`rotate(${turn}rad) translate(${RING}px,-50%)`;end.style.transform=`translate(-50%,-50%) translate(${x}px,${y}px) rotate(${turn}rad)`;
+  const nx=-y/L*12,ny=x/L*12;lines.push([p,q],[{x:q.x-nx,y:q.y-ny},{x:q.x+nx,y:q.y+ny}]);blocks.push([q.x-6,q.y-6,q.x+6,q.y+6,90]);return q});
  const spot=(x,y,w,h,k,cost)=>{
   const l=x-w/2-3,r=x+w/2+3,u=y-h/2-3,d=y+h/2+3;
   for(const[a,b,c,f,bad]of blocks)if(a<r&&c>l&&b<d&&f>u)cost+=bad;
@@ -678,12 +694,18 @@ function placeTags(){
   for(const[a,b]of lines){const L=Math.hypot(b.x-a.x,b.y-a.y),n=Math.min(200,Math.ceil(L/6));for(let m=0;m<=n;m++){const X=a.x+(b.x-a.x)*m/n,Y=a.y+(b.y-a.y)*m/n;if(X>l&&X<r&&Y>u&&Y<d)cost+=Math.min(12,L/n)}}
   return{k,x,y,cost,box:[l,u,r,d,400]}};
  for(const m of tags)if(m.leg.t.card){const e=m.getElement(),w=e.offsetWidth/2+3,h=e.offsetHeight/2+3,p=map.project(m.leg.t.card);m.setOffset([0,0]);blocks.push([p.x-w,p.y-h,p.x+w,p.y+h,400])}
+ // Each number goes beside its bar, or beside the target, where it covers least. They go before the cards, which have more places to choose from.
+ playMarks.forEach((m,i)=>{const e=m.getElement();if(e.hidden)return;
+  const f=e.lastChild,w=f.offsetWidth,h=f.offsetHeight,p=pts[i+1],q=ends[i],seen=q&&q.x>0&&q.y>0&&q.x<W&&q.y<H,o=seen?q:p,room=seen?13:18,inView=o.x>0&&o.y>0&&o.x<W&&o.y<H;
+  const spots=SIDES.map(([sx,sy],k)=>{const flat=sx&&sy;let x=o.x+sx*(w/2+(flat?4:room)),y=o.y+sy*(h/2+(flat?room-3:room));if(inView){[,y]=clear(x,y,w,h);x=Math.max(w/2+6,Math.min(W-w/2-6,x))}return spot(x,y,w,h,k,k)});
+  let best=spots.reduce((a,b)=>b.cost<a.cost?b:a);const was=spots[m.side];if(was&&was.cost<best.cost+15)best=was;
+  m.side=best.k;blocks.push(best.box);f.style.transform=`translate(-50%,-50%) translate(${best.x-p.x}px,${best.y-p.y}px)`});
  tags.forEach((t,i)=>{
   if(t.leg.t.card)return;const e=t.getElement(),w=e.offsetWidth,h=e.offsetHeight,p=pts[i+1],inView=p.x>0&&p.y>0&&p.x<W&&p.y<H;
-  const spots=SIDES.map(([sx,sy],k)=>{
-   const flat=sx&&sy;let x=p.x+sx*(w/2+(flat?9:19)),y=p.y+sy*(h/2+19);
+  const spots=CARD_SIDES.map(([sx,sy],k)=>{
+   const flat=sx&&sy,far=k>7;let x=p.x+sx*(w/2+(flat?9:19)),y=p.y+sy*(h/2+(far?58:19));
    if(inView)[x,y]=clear(x,y,w,h);
-   return spot(x,y,w,h,k,k*2)});
+   return spot(x,y,w,h,k,far?40+k:k*2)});
   let best=spots.reduce((a,b)=>b.cost<a.cost?b:a);const was=spots[t.side];if(was&&was.cost<best.cost+15)best=was;
   t.side=best.k;blocks.push(best.box);t.setOffset([best.x-p.x,best.y-p.y]);
  });
