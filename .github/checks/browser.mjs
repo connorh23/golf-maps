@@ -105,6 +105,12 @@ async function visit(size,label){
   if(off.length)throw Error(`${label}: a shot card does not show how far the shot is from the club's stock distance: ${JSON.stringify(off)}`);
   const marks=await page.evaluate(()=>{const want=[...document.querySelectorAll('.yds')].map(e=>/(\d+) yards, plays like (\d+)/.exec(e.getAttribute('aria-label'))).filter(m=>m&&Math.abs(m[2]-m[1])>=3).map(m=>`${+m[2]>+m[1]?'\u25b2':'\u25bc'} plays ${m[2]}`);return{want:want.sort(),shown:[...document.querySelectorAll('.plays:not([hidden]) span')].map(e=>e.textContent).sort()}});
   if(!marks.want.length||String(marks.want)!==String(marks.shown))throw Error(`${label}: the plays-like marks do not match the shots: ${JSON.stringify(marks)}`);
+  // The elevation widget opens by default on a wide screen only, has a mark for the start and each target, and folds away.
+  const chart=()=>page.evaluate(()=>{const s=document.querySelector('#profile-view svg');return{open:document.getElementById('profile-fold').getAttribute('aria-expanded')==='true',seen:!!document.getElementById('profile').offsetWidth,marks:s?.querySelectorAll('.mark').length,want:document.querySelectorAll('.yds').length+1,says:s?.getAttribute('aria-label')||''}});
+  const before=await chart();if(!before.seen||before.open===!!size.isMobile)throw Error(`${label}: the elevation widget is not as expected when a hole opens: ${JSON.stringify(before)}`);
+  if(!before.open)await page.$eval('#profile-fold',b=>b.click());
+  const drawn=await chart();if(!drawn.open||drawn.marks!==drawn.want||!/Driver point, \d+ yards from the start: (\d+ feet (above|below) it|level)/.test(drawn.says))throw Error(`${label}: the elevation widget does not show every target: ${JSON.stringify(drawn)}`);
+  await page.$eval('#profile-fold',b=>b.click());if((await chart()).open||await page.$eval('#profile-view',e=>e.offsetHeight))throw Error(`${label}: the elevation widget does not fold away`);
   await page.$eval('.yds.bad',b=>b.click());
   await until('the scorecard a pressed shot card opens into',()=>/ ft trees? in the way$/.test(document.querySelector('.yds.open .strip.hit')?.textContent)&&document.querySelectorAll('.yds.open').length===1);
   // Bent a little more at a time, the drive comes to pass just over a tree.
@@ -435,6 +441,7 @@ async function live(){
  await until('the choice of holes',()=>{const s=[...document.querySelectorAll('#rounds label')].find(l=>l.textContent.startsWith('Holes'))?.querySelector('select'),o=[...s?.options||[]].find(o=>/1.*9/.test(o.textContent)&&!/18/.test(o.textContent));if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true});await press('#rounds','Rules of Golf');
  await press('#rounds','Start');await on(1);
  if(!await page.evaluate(()=>document.body.classList.contains('quiet')&&getComputedStyle(document.getElementById('plays')).display==='none'))throw Error('Live: slopes and heights are not off in a round by the Rules of Golf');
+ if(await page.evaluate(()=>!!document.getElementById('profile').offsetWidth||!!document.querySelector('.plays:not([hidden])')))throw Error('Live: the elevation widget or a plays-like mark shows in a round by the Rules of Golf');
  if(!await page.$('.spot.drive'))throw Error('Live: the plan is not on the map');if(/plays like|iron|Driver,|stock/.test(await shots()))throw Error(`Live: a club is suggested in a round by the Rules of Golf: ${await shots()}`);
  await stand([-122.3,47.6]);await press('#shotlog','Mark tee shot');await says('a place far from the hole to be refused','yards from hole 1');
  await stand([-122.0680,47.3352],90);await press('#shotlog','Distance');await says('a poor location to be refused','only known to within 98 yards');await until('the shots, to press the map',()=>golfShots.view==='shots'&&!document.querySelector('.spot'));await press('#shotlog','Plan');
