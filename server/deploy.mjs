@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TARGETS, build, clerkKey, files, isMapFile, root } from './build.mjs';
+import { TARGETS, build, buildOffice, clerkKey, files, isMapFile, root } from './build.mjs';
 
 const [target, action] = process.argv.slice(2), token = process.env.CLOUDFLARE_API_TOKEN, API = process.env.CLOUDFLARE_API_BASE_URL || 'https://api.cloudflare.com/client/v4';
 if (!TARGETS[target] || !token) { console.error('Usage: CLOUDFLARE_API_TOKEN=… node server/deploy.mjs staging|production [rollback]'); process.exit(1); }
@@ -68,3 +68,13 @@ if (bad.length) {
   process.exit(1);
 }
 tell(`${target} is up at ${home}`);
+
+// The dashboard must turn strangers away: with Cloudflare's sign-in page once Access is on, and with a refusal before that.
+if (action !== 'rollback') {
+  wrangler('deploy', '--config', buildOffice(target, { databaseId: (await json('GET', `${at}/d1/database?name=${name}`)).find(d => d.name === name).uuid }));
+  const office = `https://${name}-office.${sub}.workers.dev`; let got = [];
+  for (let i = 0; i < 20; i++) { got = await Promise.all(['/', '/api/all'].map(p => fetch(office + p, { redirect: 'manual' }).then(r => r.status, () => 0))); if (got.every(s => [302, 401, 403].includes(s))) break; await pause(5000); }
+  if (got.some(s => s >= 200 && s < 300)) { await call('DELETE', `${at}/workers/scripts/${name}-office`); tell('The dashboard answered a stranger, so it was taken down.'); process.exit(1); }
+  if (!got.every(s => [302, 401, 403].includes(s))) { tell(`The dashboard does not answer as it should: ${got.join(', ')}`); process.exit(1); }
+  tell(`The dashboard is at ${office}, closed to strangers`);
+}

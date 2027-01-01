@@ -39,3 +39,14 @@ export function build(target, { jwtKey, databaseId = 'local', dir = join(import.
   const path = join(dir, 'wrangler.json'); writeFileSync(path, JSON.stringify(config, null, 1));
   return path;
 }
+
+// The private dashboard: a program of its own beside the app, with the same database. It answers only people Cloudflare Access let in, so until Access is switched on for it, it answers nobody.
+export function buildOffice(target, { databaseId = 'local', dir = join(import.meta.dirname, '.build', target + '-office'), access } = {}) {
+  const { name } = TARGETS[target]; mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'wrangler.json'); writeFileSync(path, JSON.stringify({
+    name: name + '-office', main: join(import.meta.dirname, 'office.js'), compatibility_date: '2026-12-01', compatibility_flags: ['nodejs_compat'], workers_dev: true, preview_urls: false,
+    d1_databases: [{ binding: 'DB', database_name: name, database_id: databaseId, migrations_dir: join(import.meta.dirname, 'migrations') }],
+    observability: { enabled: true }, ...(access ? { access } : {}),
+  }, null, 1));
+  return path;
+}

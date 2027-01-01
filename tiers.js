@@ -62,7 +62,7 @@ function checkout(every='year'){
  if(trying)ask({title:'Trial run: payment',text:'In the real app the payment page opens here. No card is needed now.',buttons:[{text:'Pretend to pay',main:true,run:()=>pretend('pro')},{text:'Cancel',run:notPaid}]});
  else if(cloud){
   const pay=()=>cloud.pay(every).then(leave,e=>payFailed(e,pay));
-  L.staging?ask({title:'Test site: payment',text:`This copy of the app takes no money. In the real app you would pay ${L.prices[every]} here. Going on gives your account Pro for a few days.`,buttons:[{text:'Pretend to pay',main:true,run:pay},{text:'Cancel',run:notPaid}]}):pay();
+  L.staging?ask({title:'Test site: payment',text:`This copy of the app takes no money. In the real app you would pay ${L.prices[every]} here. If a Stripe page opens next, pay with the test card 4242 4242 4242 4242, any later date and any code.`,buttons:[{text:'Pretend to pay',main:true,run:pay},{text:'Cancel',run:notPaid}]}):pay();
  }
  else if(L.checkout)location.href=L.checkout;
  else noSale();

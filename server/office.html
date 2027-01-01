@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dogleg office</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#081e17);--ink:light-dark(#06231a,#f4f8f5);--soft:light-dark(#4b6158,#a5b8ad);--line:light-dark(#cfddd5,#26443a);--pick:light-dark(#00573f,#35a874);--onpick:light-dark(#fff,#06231a);--hover:light-dark(#eaf3ee,#14352a);--wrong:light-dark(#c9283a,#ff9fa6)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #de7348;outline-offset:2px}
+header{background:#00573f;color:#fff}
+header>div,main{max-width:1080px;margin:auto;padding:0 20px}
+header>div{display:flex;align-items:center;gap:12px;min-height:60px;flex-wrap:wrap}
+h1{font-size:20px;font-stretch:125%;font-weight:800;margin:0 auto 0 0}
+header .test{background:#f0b83c;color:#06231a;padding:3px 10px;border-radius:2px;font-weight:600;font-size:14px}
+header small{font-size:14px;overflow-wrap:anywhere}
+main{padding-bottom:60px}
+h2{font-size:18px;font-stretch:112%;font-weight:700;margin:36px 0 10px}
+p{margin:0 0 10px;max-width:65ch}
+.soft{color:var(--soft)}.wrong{color:var(--wrong)}
+ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+li{display:flex;align-items:center;gap:4px 16px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+li>span:first-child{flex:1 1 150px;overflow-wrap:anywhere}
+li small{display:block;color:var(--soft);font-size:14px}
+button,.btn{min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:2px;background:none;cursor:pointer;font-weight:600}
+button:hover{background:var(--hover)}button.main{background:var(--pick);border-color:var(--pick);color:var(--onpick)}button:disabled{opacity:.5;cursor:default}
+button.link{border:0;padding:8px 4px;text-decoration:underline;font-weight:400}
+a{color:var(--pick)}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px 24px;margin:0;padding:16px 0;border-block:1px solid var(--line)}
+dt{color:var(--soft);font-size:14px}dd{margin:2px 0 0;font-size:26px;font-weight:700;font-stretch:112%;font-variant-numeric:tabular-nums}dd small{display:block;font-size:14px;font-weight:400;font-stretch:100%;color:var(--soft)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 48px}
+@media(max-width:760px){.two{grid-template-columns:1fr}}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px 0;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{font-weight:400;color:var(--soft);font-size:14px}
+form{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+input,select,textarea{min-height:44px;padding:8px 12px;border:1px solid var(--soft);border-radius:2px;background:var(--bg);font-size:16px}
+form>.wide{flex:1 1 240px}textarea{width:100%;min-height:130px}
+details{margin-top:12px}summary{cursor:pointer;padding:10px 0}
+#toast{position:fixed;left:50%;bottom:20px;translate:-50% 0;background:#06231a;color:#fff;padding:6px 16px;border-radius:2px;display:flex;gap:12px;align-items:center;width:max-content;max-width:calc(100vw - 32px);min-height:48px}#toast[hidden]{display:none}#toast button{border:0;text-decoration:underline;color:#fff}#toast button:hover{background:none}
+</style>
+</head>
+<body>
+<header><div><h1>Dogleg office</h1><span id="mode"></span><small id="who"></small></div></header>
+<main>
+<h2>Needs attention</h2><div id="attention"><p class="soft">Loading…</p></div>
+<h2>Money this month</h2><div id="money"></div>
+<h2>Find a player</h2>
+<form id="search"><input class="wide" id="q" type="search" aria-label="Player's email or name" placeholder="Email or name" required maxlength="100"><button class="main">Find</button></form><div id="found" aria-live="polite"></div>
+<div class="two"><section><h2>Sign-ups and Pro</h2><div id="growth"></div></section>
+<section><h2>Deadlines and renewals</h2><div id="deadlines"></div>
+<form id="add"><input class="wide" id="title" aria-label="What is due" placeholder="What is due" required maxlength="200"><input id="due" type="date" aria-label="Due on" required><select id="every" aria-label="Repeats"><option value="">Once</option><option value="month">Every month</option><option value="quarter">Every quarter</option><option value="year">Every year</option></select><button>Add</button></form>
+<details><summary>Paste a list</summary><p class="soft">One deadline on each line: the date, the name, and how often if it repeats. For example: 2027-04-30, Renew the license, year</p><form id="paste"><textarea id="lines" aria-label="Deadlines, one on each line" required></textarea><button>Add all</button></form></details></section></div>
+<h2>Map reports</h2><p class="soft">The app has no “Report a problem” button yet. Reports will be listed here once it does.</p>
+<h2>Done elsewhere</h2><ul id="links"></ul>
+<h2>Recent changes</h2><div id="log"></div>
+</main>
+<div id="toast" role="status" hidden></div>
+<script>
+const $=id=>document.getElementById(id);
+// Everything from outside is put in as text, never as HTML.
+const el=(tag,o={},...kids)=>{const e=Object.assign(document.createElement(tag),o);e.append(...kids.filter(k=>k!=null));return e};
+const usd=c=>(c/100).toLocaleString('en-US',{style:'currency',currency:'USD'}),day=d=>new Date((typeof d==='number'?new Date(d*1000).toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'}):d)+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}),many=(n,one,more=one+'s')=>`${n} ${n===1?one:more}`;
+const out=(href,t)=>el('a',{href,target:'_blank',rel:'noopener',textContent:t}),soft=t=>el('p',{className:'soft',textContent:t});
+let data,timer;
+function toast(text,undo){clearTimeout(timer);$('toast').replaceChildren(text,...(undo?[el('button',{textContent:'Undo',onclick:undo})]:[]));$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,undo?15000:6000)}
+const WHY={changed:'This changed in the meantime. The page has been refreshed.','no-player':'This player has not opened the app while signed in yet.',deadline:'Check the dates and names, and try again.',closed:'You have been signed out. Reload the page.'};
+async function call(path,body){
+ let r;try{r=await fetch('/api/'+path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})}catch{throw Error('No connection. Nothing was changed, or reload the page to sign in again.')}
+ if(!r.headers.get('content-type')?.includes('json'))throw Error(WHY.closed);
+ const j=await r.json();if(!r.ok)throw Object.assign(Error(WHY[j.error]??'That did not work. Try again in a minute.'),{code:j.error});return j}
+async function act(path,body,text,undo){try{await call(path,body);await load();if(text)toast(text,undo);return true}catch(e){if(e.code==='changed')await load();toast(e.message)}}
+const change=(d,to)=>act('deadline',{id:d.id,to,due:d.due},{done:d.every?'Ticked off, and moved to its next date':'Ticked off',undo:'Taken back',gone:'Deleted'}[to],to==='done'?()=>change(d,'undo'):null);
+const left=d=>Math.round((Date.parse(d.due)-Date.parse(data.today))/864e5),when=d=>{const n=left(d);return n<0?many(-n,'day')+' late':n===0?'Today':n===1?'Tomorrow':`In ${n} days`};
+function deadline(d,drop){return el('li',{},el('span',{},d.title,el('small',{},el('span',{className:left(d)<0?'wrong':'',textContent:when(d)}),` · ${day(d.due)}${d.every?` · every ${d.every}`:''}`)),el('button',{textContent:'Done',ariaLabel:`Done: ${d.title}`,onclick:e=>{e.target.disabled=true;change(d,'done')}}),drop?el('button',{className:'link',textContent:'Delete',ariaLabel:`Delete: ${d.title}`,onclick:()=>{if(confirm(`Delete “${d.title}”?`))change(d,'gone')}}):null)}
+function show(){
+ const m=data.money,open=data.deadlines.filter(d=>!d.done),soon=open.filter(d=>left(d)<=30),todo=[];
+ $('who').textContent=data.who;$('mode').replaceChildren(...(m.test?[el('span',{className:'test',textContent:'Test payments'})]:[]));
+ if(m.error)todo.push(el('li',{},el('span',{},el('span',{className:'wrong',textContent:'Stripe did not answer, so money is missing below'}),el('small',{textContent:m.error}))));
+ if(m.off)todo.push(el('li',{},el('span',{},'Connect Stripe to see sales',el('small',{textContent:'Add the secret STRIPE_READ_KEY to this page’s settings in Cloudflare.'}))));
+ if(!data.clerk)todo.push(el('li',{},el('span',{},'Connect Clerk to find players by email',el('small',{textContent:'Add the secret CLERK_SECRET_KEY to this page’s settings in Cloudflare.'}))));
+ for(const d of m.disputes??[])todo.push(el('li',{},el('span',{},`A customer disputes a payment of ${usd(d.amount)}`,el('small',{textContent:d.by?`Answer by ${day(d.by)}`:'Answer in Stripe'})),out(d.url,'Answer in Stripe')));
+ for(const f of m.failed??[])todo.push(el('li',{},el('span',{},`Payment failed: ${f.email??f.user}`,el('small',{textContent:'Stripe tries the card again by itself'})),out(f.url,'Open in Stripe')));
+ todo.push(...soon.map(d=>deadline(d)));
+ $('attention').replaceChildren(todo.length?el('ul',{},...todo):soft('Nothing today. Deadlines show here 30 days ahead.'));
+ const fact=(t,v,s)=>el('div',{},el('dt',{textContent:t}),el('dd',{},v,s?el('small',{textContent:s}):null));
+ $('money').replaceChildren(...(m.off||m.error?[soft(m.off?'Stripe is not connected yet.':'Stripe did not answer. Reload in a minute.')]:[el('dl',{},fact('Sales',usd(m.sales),'with sales tax'),fact('Refunds',usd(m.refunds)),fact('Left after Stripe’s fees',usd(m.kept),'with sales tax'),fact('Sales tax collected',usd(m.tax),'belongs to the state')),...(m.cut?[soft('There is more than this page counts. Use Stripe’s own reports for the exact figures.')]:[])]));
+ const from=s=>data.sources.find(x=>x.source===s)?.n??0;
+ $('growth').replaceChildren(el('dl',{},fact('Accounts',data.players),fact('Have Pro now',data.pro,[m.year!=null&&`${m.year} yearly, ${m.month} monthly`,from('gift')&&many(from('gift'),'gift'),from('trial')&&many(from('trial'),'pretend payment')].filter(Boolean).join(', ')),...(m.ending!=null?[fact('Will not renew',m.ending)]:[])),
+  el('table',{},el('thead',{},el('tr',{},...['7 days from','Sign-ups','Bought Pro'].map(t=>el('th',{scope:'col',textContent:t})))),el('tbody',{},...data.weeks.map(w=>el('tr',{},el('td',{textContent:day(w.from)}),el('td',{textContent:w.joined}),el('td',{textContent:w.bought??'–'}))))));
+ const done=data.deadlines.filter(d=>d.done);
+ $('deadlines').replaceChildren(open.length?el('ul',{},...open.map(d=>deadline(d,true))):soft('No deadlines yet. Add the first one below.'),...(done.length?[el('details',{},el('summary',{textContent:`Ticked off in the last 30 days (${done.length})`}),el('ul',{},...done.map(d=>el('li',{},el('span',{textContent:d.title}),el('button',{className:'link',textContent:'Take back',onclick:()=>change(d,'undo')})))))]:[]));
+ const S=m.url??'https://dashboard.stripe.com/';
+ $('links').replaceChildren(...[['Refund a payment','A full refund of the latest payment also ends Pro',S+'payments','Payments in Stripe'],['Sales tax figures for the state return','',S+'tax/transactions','Tax in Stripe'],['File state taxes','','https://dor.wa.gov/','Department of Revenue'],['Block or delete an account','','https://dashboard.clerk.com/','Users in Clerk']].map(([a,b,u,t])=>el('li',{},el('span',{},a,b?el('small',{textContent:b}):null),out(u,t))));
+ $('log').replaceChildren(data.log.length?el('ul',{},...data.log.map(l=>el('li',{},el('span',{},l.what,el('small',{textContent:`${new Date(l.at*1000).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})} · ${l.who}${l.user_id?` · ${l.user_id}`:''}`}))))):soft('No changes yet.'));
+}
+async function load(){data=await call('all');show()}
+async function find(){
+ const q=$('q').value.trim();if(!q)return;$('found').replaceChildren(soft('Looking…'));
+ try{const{players}=await call('players?q='+encodeURIComponent(q));
+  $('found').replaceChildren(players.length?el('ul',{},...players.map(p=>{const gift=p.pro.find(x=>x.source==='gift'),name=p.email??p.name??p.id,give=days=>act('gift',{user:p.id,days},days?'Pro given for a year':'The gift has ended').then(ok=>ok&&find());
+   return el('li',{},el('span',{},name,el('small',{textContent:[p.name&&p.email?p.name:null,p.since?`Joined ${day(p.since)}`:'Has not opened the app while signed in',many(p.plans,'plan'),many(p.rounds,'round')].filter(Boolean).join(' · ')}),el('small',{textContent:p.pro.length?p.pro.map(x=>`Pro until ${day(x.until)} (${{stripe:'paid',gift:'gift',trial:'pretend payment'}[x.source]??x.source})`).join(', '):'No Pro'})),p.stripe?out(p.stripe,'Payments in Stripe'):null,gift?el('button',{textContent:'End the gift',onclick:()=>{if(confirm(`End the gift of Pro for ${name}?`))give(0)}}):el('button',{textContent:'Give a year of Pro',disabled:!p.since&&!p.pro.length,onclick:()=>{if(confirm(`Give ${name} a year of Pro?`))give(365)}}))})):soft(data?.clerk?'Nobody found.':'Nobody found. Until Clerk is connected, only a full player ID can be looked up.'));
+ }catch(e){$('found').replaceChildren(el('p',{className:'wrong',textContent:e.message}))}}
+$('search').onsubmit=e=>{e.preventDefault();find()};
+$('add').onsubmit=async e=>{e.preventDefault();if(await act('deadlines',{list:[{title:$('title').value,due:$('due').value,every:$('every').value}]},'Added'))e.target.reset()};
+$('paste').onsubmit=async e=>{e.preventDefault();const list=[];
+ for(const l of $('lines').value.split('\n').map(l=>l.trim()).filter(Boolean)){const m=/^(\d{4}-\d\d-\d\d)\s*,\s*(.+?)(?:\s*,\s*(month|quarter|year))?$/.exec(l);if(!m)return toast(`This line could not be read: ${l}`);list.push({due:m[1],title:m[2],every:m[3]??''})}
+ if(await act('deadlines',{list},many(list.length,'deadline')+' added'))e.target.reset()};
+load().catch(e=>$('attention').replaceChildren(el('p',{className:'wrong',textContent:e.message})));
+</script>
+</body>
+</html>

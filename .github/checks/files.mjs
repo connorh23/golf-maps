@@ -42,7 +42,7 @@ for(const credit of['openstreetmap.org/copyright','OpenStreetMap contributors','
 const key=readFileSync('account.js','utf8').match(/^const CLERK_KEY='(.*)';$/m)?.[1];
 check(key!==undefined,"account.js: the CLERK_KEY line is missing");
 check(!key||(/^pk_(test|live)_[\w=-]+$/.test(key)&&/^[a-z0-9.-]+\$$/.test(Buffer.from(key.split('_')[2],'base64').toString())),'account.js: CLERK_KEY is not a Clerk publishable key (pk_test_… or pk_live_…)');
-try{const found=execFileSync('git',['grep','-lIE','sk_(test|live)_[A-Za-z0-9]{10}'],{encoding:'utf8'}).trim();problems.push(`Clerk secret key found in ${found}. Remove it and roll the key in the Clerk dashboard`)}catch(e){if(e.status!==1)throw e}
+try{const found=execFileSync('git',['grep','-lIE','([sr]k_(test|live)|whsec)_[A-Za-z0-9]{10}'],{encoding:'utf8'}).trim();problems.push(`Secret key found in ${found}. Remove it and roll the key in the Clerk or Stripe dashboard`)}catch(e){if(e.status!==1)throw e}
 
 // Courses, holes and the files each course loads
 const courses=readdirSync('courses').flatMap(f=>{const c=json(`courses/${f}`);check(!c||f===c.id+'.json',`courses/${f}: its id is ${c?.id}`);return c??[]});

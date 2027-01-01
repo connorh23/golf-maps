@@ -10,10 +10,12 @@ import { signer, start } from './local.mjs';
 const PORT = 8799, SPORT = 8798, URL_ = `http://localhost:${PORT}`, token = signer(URL_), T = () => Math.floor(Date.now() / 1000);
 const other = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey, WH = 'whsec_test', CWH = 'whsec_' + randomBytes(24).toString('base64');
 
-const subs = {}, sessions = {}, calls = [];
+const subs = {}, sessions = {}, calls = [], charges = {}, invoices = {};
 const mock = createServer((q, r) => { let b = ''; q.on('data', d => b += d).on('end', () => { calls.push([q.method, q.url, b]); const id = q.url.split('/').pop(); let out = { url: 'https://pay.example/' + q.url };
   const cs = /^\/v1\/checkout\/sessions(?:\/(\w+))?(\/expire)?$/.exec(q.url); if (cs) { const id = cs[1] ?? 'cs_' + (Object.keys(sessions).length + 1); out = sessions[id] ??= { id, status: 'open', url: 'https://pay.example/' + id }; if (cs[2]) out.status = 'expired'; }
-  if (q.url.startsWith('/v1/subscriptions/')) { if (q.method === 'DELETE') subs[id].status = 'canceled'; out = subs[id]; } r.writeHead(out ? 200 : 404, { 'content-type': 'application/json' }); r.end(JSON.stringify(out ?? { error: { code: 'resource_missing' } })); }); }).listen(SPORT);
+  if (q.url.startsWith('/v1/subscriptions/')) { if (q.method === 'DELETE') subs[id].status = 'canceled'; out = subs[id]; }
+  if (q.url.startsWith('/v1/charges/')) out = charges[id]; if (q.url.startsWith('/v1/invoices/')) out = invoices[id];
+  if (q.url.startsWith('/v1/invoice_payments')) out = { object: 'list', data: Object.keys(invoices).filter(i => decodeURIComponent(q.url).includes('payment[payment_intent]=pi_' + i)).map(i => ({ invoice: i })) }; r.writeHead(out ? 200 : 404, { 'content-type': 'application/json' }); r.end(JSON.stringify(out ?? { error: { code: 'resource_missing' } })); }); }).listen(SPORT);
 
 const local = await start({ port: PORT, maps: Object.fromEntries(['scene/paid-course-sample.png', 'topo/paid-course.json', 'scene/paid-course.json', 'scene/paid-course.png'].map(f => [f, Buffer.from(f)])),
   vars: { TRIAL_PAY: null, STRIPE_PRICE: 'price_1', STRIPE_PRICE_MONTH: 'price_2', STRIPE_SECRET_KEY: 'x', STRIPE_WEBHOOK_SECRET: WH, CLERK_WEBHOOK_SECRET: CWH, STRIPE_TEST_HOST: 'localhost', STRIPE_TEST_PORT: String(SPORT) } });
@@ -118,6 +120,7 @@ try {
   }
   is('checkout gives a Stripe page', (await (await go('POST', '/api/checkout', { user: 'a' })).json()).url?.startsWith('https://pay.example'), true);
   is('checkout carries the player', calls.at(-1)[2].includes('client_reference_id=a') && calls.at(-1)[2].includes('price_1') && decodeURIComponent(calls.at(-1)[2]).includes('subscription_data[metadata][user_id]=a'), true);
+  is('checkout adds sales tax', decodeURIComponent(calls.at(-1)[2]).includes('automatic_tax[enabled]=true'), true);
   is('the monthly price can be chosen, and the page before it is closed', [await st('POST', '/api/checkout', { user: 'a', body: { every: 'month' } }), calls.at(-1)[2].includes('price_2'), sessions.cs_1.status, sessions.cs_2.status], [200, true, 'expired', 'open']);
   is('no other price', await st('POST', '/api/checkout', { user: 'a', body: { every: 'day' } }), 400);
   is('coming back without paying gives nothing', await (await go('GET', '/api/me?paid=1', { user: 'a' })).json(), { pro: false, until: null, ended: false, billing: false });
@@ -147,6 +150,14 @@ try {
   is('late message does not reopen it', await st('GET', '/topo/paid-course.json', { user: 'a' }), 403);
   sub('sub_2', 'a', 'active', T() + YEAR); await hook('customer.subscription.created', 'sub_2', 'evt_3'); await hook('customer.subscription.updated', 'sub_1', 'evt_4');
   is('old subscription does not close a new one', (await (await go('GET', '/api/me', { user: 'a' })).json()).pro, true);
+  // Refunds
+  const paid = (who, n, refunded = true) => { const i = `in${who}${n}`; invoices[i] = { id: i, parent: { subscription_details: { subscription: 'sub_' + who } } }; charges['ch_' + i] = { id: 'ch_' + i, refunded, payment_intent: 'pi_' + i }; return 'ch_' + i; }, pro = async user => (await (await go('GET', '/api/me', { user })).json()).pro;
+  sub('sub_r', 'r', 'active', T() + YEAR); subs.sub_r.latest_invoice = 'inr2'; await hook('customer.subscription.created', 'sub_r', 'evt_r0');
+  is('a part refund, or one for an earlier period, leaves Pro on', [(await hook('charge.refunded', paid('r', 2, false), 'evt_r1')).status, (await hook('charge.refunded', paid('r', 1), 'evt_r2')).status, subs.sub_r.status, await pro('r')], [200, 200, 'active', true]);
+  is('a full refund ends the subscription and Pro', [(await hook('charge.refunded', paid('r', 2), 'evt_r3')).status, subs.sub_r.status, await pro('r')], [200, 'canceled', false]);
+  is('the same refund again changes nothing', (await (await hook('charge.refunded', 'ch_inr2', 'evt_r3')).json()).repeat, true);
+  charges.ch_other = { id: 'ch_other', refunded: true, payment_intent: 'pi_other' }; is('a refund that is not for Pro', (await hook('charge.refunded', 'ch_other', 'evt_r4')).status, 200);
+  await st('POST', '/api/checkout', { user: 'r' }); is('coming back to Pro uses the new address for the tax', decodeURIComponent(calls.at(-1)[2]).includes('customer_update[address]=auto'), true);
   is('everything held about a player', Object.keys(await (await go('GET', '/api/data', { user: 'a' })).json()), ['items', 'pro', 'rounds']);
   is('a player deletes their data', [await st('DELETE', '/api/data', { user: 'free' }), await (await go('GET', '/api/data', { user: 'free' })).json()], [200, { items: {}, pro: [], rounds: [] }]);
   is('nobody deletes without signing in', await st('DELETE', '/api/data'), 401);
