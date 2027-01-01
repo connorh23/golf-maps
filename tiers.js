@@ -3,7 +3,7 @@
 // These checks only steer the app. Anyone can get around them in their own browser, so what matters for money is checked again on the server.
 {
 const L=golfLimits,mode=new URLSearchParams(location.search).get('try');
-const trying=!L.on.pro&&['guest','free','pro'].includes(mode),on=trying?{limits:true,prompts:true,data:true,rounds:true,estimate:L.on.estimate,auto:L.on.auto,pro:true}:L.on;
+const trying=!L.on.pro&&['guest','free','pro'].includes(mode),on=trying?{limits:true,prompts:true,data:true,rounds:true,estimate:L.on.estimate,auto:L.on.auto,tests:true,pro:true}:L.on;
 // A trial run keeps everything apart from the player's real data: it swaps localStorage for a copy that lives in this tab.
 if(trying){
  const P='try.',real=sessionStorage,keys=()=>Object.keys(real).filter(k=>k.startsWith(P));

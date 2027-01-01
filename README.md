@@ -22,6 +22,8 @@ GitHub Pages publishes the root of `main`, so everything merged to `main` goes l
 - `live.js`: a round while it is being played. The plan of the hole stays on the map and can be changed, and once a shot is marked or Distance is pressed it starts from there. That copy is only for the round: the saved plan stays as it is. The location is read only when a button is pressed, or all the time when shots are found automatically. A practice round has every planning feature. In a round by the Rules of Golf, slopes, heights, the rendered view and club suggestions are off (Rule 4.3a)
 - `detect.js`: finds the shots of a round from where the player stopped. A plain function without a map or a clock, so a saved track (Save track on the scorecard of a round being played) can be run through it again with `golfLive.feed`
 - `stats.js`: the averages over all rounds and how far each club goes, for Pro. Shots that were found automatically only count once the player has said they are right
+- `clubs.js`: one page for each club, with every tracked shot and where the ball ended beside its target, and the shots the map draws around a target (My tracked shots in Layers). A shot played with the plan on the map keeps the plan's target
+- `testrounds.js`: 20 made-up rounds that come to a handicap of 3, to try all of this with. They are played with the player's own clubs on real holes, say "test data" in the list, and can be removed at once
 - `vendor/maplibre-gl-4.7.1/`: the map library, unchanged from npm, so the map does not depend on another site to start
 
 ## Accounts
@@ -50,6 +52,7 @@ Everything about limits is **off**, so every visitor gets everything. The switch
 | `rounds` | My rounds: 1 round for a guest, 5 for a free account. On in staging while it is being built | Once it has been tried on a course |
 | `estimate` | A handicap worked out from the rounds, always called an estimate. On in staging only, not in trial runs | Once a lawyer has said that it may be public |
 | `auto` | Finding shots automatically while playing, for Pro. On in staging only, not in trial runs | Once it has been right often enough on real courses |
+| `tests` | A button in My rounds that adds or removes the made-up rounds. On in staging and trial runs | Never on the public site |
 | `pro` | Terrain and saved clubs for Pro only (everyone sees the club arcs, at usual distances), and one course at a time for everyone else | Paid launch |
 
 To try them, open the site with `?try=guest`, `?try=free` or `?try=pro`. A trial run uses pretend data and a pretend account that stay in the tab. It stops working once `pro` is on.

@@ -1,6 +1,7 @@
 // The shots of a round, hole by hole, on the map. Used to enter past rounds and to put any round right afterwards. rounds.js opens it, and app.js loads both together.
 //
 // A shot is where it was played from: {at,club,lie,own,src}. at: [lng,lat]. own: the player picked the lie, so moving the shot leaves it. src: how it was entered.
+// aim: the target the plan had for the shot, when there was a plan. clubs.js measures misses from it.
 // Shots marked while playing also have t, the time in seconds, acc, how exact the phone's place was in meters, and guess: true while the player has not confirmed one that was found automatically. guessClub: the same for a club worked out from the distance.
 // It ends where the next one starts. The last one ends at the hole's `end`, where the ball came to rest on the green, or in the middle of the green until that is known.
 {
@@ -11,12 +12,12 @@ let view='shots'; // 'plan' while a round is played: the plan is on the map and 
 let r=null,i=0,hole=null,tee=null,sel=-1,past=[],marks=[],tags=[],panel=null,trip=0;
 const H=()=>r.holes[i],ends=()=>{const h=H();return h.shots.map((s,k)=>h.shots[k+1]?.at||h.end||hole.green)};
 
-async function open(round,index){
+async function open(round,index,shot){ // shot: the one to start at
  r=round;const me=++trip,h=round.holes[index];let c;
  try{c=await app.rounds.load(r.course)}catch{if(me===trip)golfRounds.card(r,'This hole did not open. Check your connection.');return}
  if(me!==trip)return;
  hole=c.sets[h.k]?.holes.find(x=>x.n===h.n);if(!hole){golfRounds.card(r,`Hole ${h.n} is no longer on the map.`);return}
- i=index;past=[];sel=h.shots.length-1;const live=r.done===false;if(live)golfLive.moved(r,i);view=live&&!h.end?'plan':'shots';
+ i=index;past=[];sel=shot??h.shots.length-1;const live=r.done===false;if(live)golfLive.moved(r,i);view=live&&!h.end?'plan':'shots';
  const row=c.tees?.[h.k]?.holes[h.n]?.[r.tee?c.tees[h.k].tees.findIndex(t=>t.id===r.tee.id):-1];tee=row?[row[1],row[2]]:hole.line[0];
  await app.log.start(`${c.id}/${h.k}/${h.n}`,{click,left:()=>{const x=r;close();if(live)golfLive.left(x)},changed:tools,plan:planning(),room:planning()?200:live?300:236});if(me!==trip)return;if(live)app.log.tees(r.tee?.id);
  if(!map.getSource('log')){
@@ -31,8 +32,13 @@ const planning=()=>r.done===false&&view==='plan';
 function show(v){if(v===view||!panel||r.done!==false)return;view=v;clear();app.log.view(planning(),planning()?200:300);draw()}
 // Where the ball lies: where the player was found last, or the last marked shot. Null on the tee, where the hole's own plan starts.
 const ball=()=>{const s=H().shots.at(-1),p=golfLive.here||(H().end?null:s?.at);return p&&app.yards(p,tee)>20?p:null};
+// While the ball has not moved on, the first target of the plan is where the last shot is meant to go. It is saved with the next change.
+function aimed(){
+ const s=planning()&&!H().end&&H().shots.at(-1),a=s&&!golfLive.here&&app.log.aim();if(a&&app.yards(a.from,s.at)<8)s.aim=round6(a.to);
+}
 // The row to switch to the shots, with what can be done to the plan.
 function tools(){
+ aimed();
  const row=panel?.querySelector('.log-tools');if(!row)return;const t=app.log.tools(),link=(textContent,id)=>el('button',{type:'button',className:'link',textContent,onclick:()=>document.getElementById(id).click()}),n=H().shots.length;
  row.replaceChildren(el('div',{className:'seg'},...[['plan','Plan'],['shots',n?`Shots ${n}`:'Shots']].map(([v,textContent])=>{const b=el('button',{type:'button',textContent,onclick:()=>show(v)});b.setAttribute('aria-pressed',v===view);return b})),
   ...(planning()?[link('Clubs','clubs-2'),(()=>{const b=el('button',{type:'button',className:'link',textContent:'Note',onclick:()=>app.log.note()});b.setAttribute('aria-expanded',t.noting);return b})(),...(t.moved?[link('Reset','reset')]:[]),...(!t.ball&&(t.moved||!t.saved)?[link('Save','save')]:[])]:[]));
@@ -60,7 +66,7 @@ function click(p){
  const green=app.log.onGreen(p);
  if(!green&&H().shots.length>=MOST){say(`A hole can have up to ${MOST} shots.`);return}
  edit(h=>{
-  if(!h.shots.length){h.shots.push({...shotAt(app.yards(p,tee)<20?p:tee),lie:'tee'});sel=0;if(app.yards(p,tee)<20)return}
+  if(!h.shots.length){const to=app.log.plan()?.pts[0];h.shots.push({...shotAt(app.yards(p,tee)<20?p:tee),lie:'tee',...(to?{aim:round6(to)}:{})});sel=0;if(app.yards(p,tee)<20)return}
   if(green){h.end=round6(p);sel=h.shots.length-1}else{h.shots.splice(sel+1,0,shotAt(p));sel++}
  });
 }
@@ -90,6 +96,7 @@ function draw(){
  if(plans)h.shots.forEach((s,k)=>{const b=ball()||tee;if(app.yards(s.at,b)>5)marks.push(new maplibregl.Marker({element:el('div',{className:'logspot past'},el('i'))}).setLngLat(s.at).addTo(map))});
  else h.shots.forEach((s,k)=>spot(s.at,(k===sel?'on':'')+(s.guess?' guess':''),k+1,`Shot ${k+1}${s.guess?', found automatically':''}.`,p=>{sel=k;edit(()=>{sure(s);s.at=round6(p);if(!s.own&&!(k===0&&s.lie==='tee'))s.lie=app.log.lie(p)})},()=>{sel=k;draw()}));
  if(h.shots.length&&h.end)spot(h.end,'end','','Where the ball came to rest on the green.',p=>edit(h=>{h.end=app.log.onGreen(p)?round6(p):h.end;if(!app.log.onGreen(p))draw()}));
+ if(!plans&&h.shots[sel]?.aim&&app.yards(h.shots[sel].aim,to[sel])>3)marks.push(new maplibregl.Marker({element:el('div',{className:'logaim',title:`Target of shot ${sel+1}`})}).setLngLat(h.shots[sel].aim).addTo(map));
  const yds=k=>Math.round(app.yards(h.shots[k].at,to[k]));
  h.shots.forEach((s,k)=>{const d=yds(k);if(d<1||!played(k))return;tags.push(new maplibregl.Marker({element:el('div',{className:'logtag',textContent:`${k===last&&!h.end?'about ':''}${d} yds`})}).setLngLat([(s.at[0]+to[k][0])/2,(s.at[1]+to[k][1])/2]).addTo(map))});
 
@@ -112,7 +119,7 @@ function draw(){
    icon('M9 5l7 7-7 7','Next hole',()=>open(r,i+1),i===r.holes.length-1),
    el('button',{type:'button',className:'link',textContent:'Undo',disabled:!past.length,onclick:undo}),el('button',{type:'button',className:'btn main',textContent:'Scorecard',onclick:()=>leave()})),
   el('p',{className:'log-say',textContent:live&&golfLive.message||(live&&!h.shots.length?plans?'Plan the hole, then press Mark tee shot at the ball.':'At the ball, press Mark tee shot. Or press the map where the shot came to rest.':live&&!h.end?plans?'Press Distance to plan from where you stand, and Mark shot at the ball.':'At the ball, press Mark shot, up to the green.':!h.shots.length?'Press where your tee shot came to rest. It starts from the tees you played.':sel<last?`Press the map to add a shot after shot ${sel+1}.`:!h.end?'Press where each shot came to rest, up to the green.':h.putts==null?'How many putts?':h.score!=null&&!h.auto&&h.score!==known?`The scorecard says ${h.score}. The shots, putts and penalties here make ${known}.`:'Drag a point to move it. Press one to change its club.')}),
-  ...(!plans&&plan?[el('button',{type:'button',className:'btn',textContent:'Start from my plan',onclick:()=>edit(h=>{h.shots=[{...shotAt(plan.tee),lie:'tee'},...plan.pts.slice(0,-1).map(shotAt)];h.end=round6(plan.pts.at(-1));sel=0})})]:[]),
+  ...(!plans&&plan?[el('button',{type:'button',className:'btn',textContent:'Start from my plan',onclick:()=>edit(h=>{h.shots=[{...shotAt(plan.tee),lie:'tee'},...plan.pts.slice(0,-1).map(shotAt)].map((s,k)=>({...s,aim:round6(plan.pts[k])}));h.end=round6(plan.pts.at(-1));sel=0})})]:[]),
   ...(!plans&&s?[el('div',{className:'log-shots'},...h.shots.map((x,k)=>{const b=el('button',{type:'button',onclick:()=>{sel=k;draw()}},el('b',{textContent:k+1}),` ${x.club?x.club+(x.guessClub?'?':''):'Club?'}`);b.setAttribute('aria-pressed',k===sel);if(x.guess||x.guessClub)b.classList.add('guess');b.setAttribute('aria-label',`Shot ${k+1}, ${x.club||'no club yet'}, ${yds(k)} yards`);return b})),
    el('div',{className:'log-shot'},pick(`Club for shot ${sel+1}`,[['','Club'],...names.map(n=>[n,n])],s.club,v=>edit(()=>{s.club=v;sure(s)})),pick(`Lie of shot ${sel+1}`,[['','Lie'],...Object.entries(LIES)],s.lie,v=>edit(()=>{s.lie=v;s.own=true;delete s.guess})),more)]:[]),
   ...(!plans&&s&&(s.guess||s.guessClub)?[el('div',{className:'log-guess'},el('span',{textContent:s.guess?`Is shot ${sel+1} right?`:'Is the club right?'}),el('button',{type:'button',className:'btn',textContent:'Yes',onclick:()=>edit(h=>{sure(s);const k=h.shots.findIndex(x=>x.guess||x.guessClub);if(k>=0)sel=k})}),...(s.guess?[el('button',{type:'button',className:'btn',textContent:'Not a shot',onclick:()=>edit(doing.remove[2])})]:[]),...(h.shots.filter(x=>x.guess||x.guessClub).length>1?[el('button',{type:'button',className:'btn',textContent:'Keep all',onclick:()=>edit(h=>h.shots.forEach(sure))})]:[]))]:[]),

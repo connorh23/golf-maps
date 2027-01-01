@@ -31,7 +31,7 @@ const sync=golfRoundSync.make({store:{...store,put:async r=>{
   await store.put(r)}},live:id=>waiting.get(id)||(going?.id===id?going:null)||(current?.id===id&&shown?current:null),changed:arrived});
 // Rounds came from another device.
 function arrived(ids){
- if(window.golfShots?.refresh(ids))return;if(!box.open)return;
+ dispatchEvent(new Event('rounds-changed'));if(window.golfShots?.refresh(ids))return;if(!box.open)return;
  if(box.dataset.at==='list')list();
  else if(current&&box.dataset.at===current.id&&ids.includes(current.id))tell('This round was changed on another device.',{text:'Show',run:()=>card(current)});
 }
@@ -43,11 +43,13 @@ function save(r){r.at=Date.now();waiting.set(r.id,r);return writing??=write().fi
 async function write(){
  while(waiting.size){
   const[id,r]=waiting.entries().next().value;waiting.delete(id);
-  try{going=r;await store.put(r);failed=false;await sync.saved(r);if(!asked){asked=true;navigator.storage?.persist?.().catch(()=>{})}tell()} // asks the browser not to clear this when it runs low on room
+  try{going=r;await store.put(r);failed=false;await sync.saved(r);if(!asked){asked=true;navigator.storage?.persist?.().catch(()=>{})}tell();dispatchEvent(new Event('rounds-changed'))} // asks the browser not to clear this when it runs low on room
   catch(e){failed=true;console.warn('A round was not saved.',e);tell('This round is not saved. This browser is not letting the site store anything.')}
   going=null;
  }
 }
+
+const drop=async r=>{await store.remove(r.id);await sync.removed(r.id);dispatchEvent(new Event('rounds-changed'))};
 
 // ---- Counting ----
 function sums(holes){
@@ -119,13 +121,22 @@ async function list(){
  if(me!==trip)return;
  all.sort((a,b)=>b.played.localeCompare(a.played)||b.at-a.at);
  const row=r=>{const s=result(r),bad=r.holes.filter(wrong),n=r.holes.length,to=toPar(s.to);
-  return el('li',{},el('button',{type:'button',onclick:()=>card(r)},el('span',{},el('b',{textContent:r.name}),el('small',{textContent:[day(r.played),r.done===false&&'being played',r.practice&&'practice',r.tee&&r.tee.name+' tees',s.typed||s.played===n?`${n} holes`:s.played?`${s.played} of ${n} holes scored`:'no scores yet',s.allPutts&&`${s.putts} putts`,bad.length&&`check hole ${bad.map(h=>h.n).join(', ')}`].filter(Boolean).join(', ')})),
+  return el('li',{},el('button',{type:'button',onclick:()=>card(r)},el('span',{},el('b',{textContent:r.name}),el('small',{textContent:[day(r.played),r.done===false&&'being played',r.practice&&'practice',r.test&&'test data',r.tee&&r.tee.name+' tees',s.typed||s.played===n?`${n} holes`:s.played?`${s.played} of ${n} holes scored`:'no scores yet',s.allPutts&&`${s.putts} putts`,bad.length&&`check hole ${bad.map(h=>h.n).join(', ')}`].filter(Boolean).join(', ')})),
    el('span',{className:'total'},el('b',{className:'num',textContent:s.any?s.score:'\u2013'}),el('small',{textContent:to}))))};
  const brief=golfHandicap.brief(all),handicap=el('button',{type:'button',className:'handicap-row',onclick:()=>golfHandicap.open()},el('span',{},el('b',{textContent:'Handicap'}),el('small',{textContent:brief?tiers.on.estimate&&brief[1]==='estimate'?'Estimated, not official':'Official':tiers.on.estimate?'Your official number, and an estimate from your rounds':'Your official number over time'})),el('b',{className:'num',textContent:brief?brief[0]:''}));
  const going=all.find(r=>r.done===false),start=going?button(`Continue at ${going.name}`,()=>{box.close();golfLive.resume(going)},'main across'):button('Start a round',()=>{if(tiers.roundsFull(all.length))box.close();else add(null,'',true)},'across');
  const averages=el('button',{type:'button',className:'handicap-row',onclick:()=>{if(tiers.clubs)golfStats.open();else{box.close();tiers.seePro()}}},el('span',{},el('b',{textContent:'Averages'}),el('small',{textContent:tiers.clubs?'Scores, putts, greens, fairways and club distances':'Scores, putts and club distances, with Pro'})));
- show('My rounds',[start,handicap,...(all.length?[averages]:[]),all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft kept-in',textContent:sync.say()})],
+ const clubs=el('button',{type:'button',className:'handicap-row',onclick:()=>golfClubs.open()},el('span',{},el('b',{textContent:'Your clubs'}),el('small',{textContent:tiers.clubs?'Every shot with each club, and how close it ends to your target':'How far and how straight each club goes, with Pro'})));
+ show('My rounds',[start,handicap,...(all.length?[averages,clubs]:[]),all.length?el('ul',{className:'rounds-list'},...all.map(row)):el('p',{textContent:'Add a round you have played, hole by hole or just the total.'}),el('p',{className:'soft kept-in',textContent:sync.say()}),...(tiers.on.tests?[testRow(all)]:[])],
   [button('Close',()=>box.close()),button('Add a past round',()=>{if(tiers.roundsFull(all.length))box.close();else add()},'main')]);box.dataset.at='list';
+}
+// Made-up rounds, to try everything with. See testrounds.js.
+function testRow(all){
+ const made=all.filter(r=>r.test);
+ const go=made.length?async()=>{b.disabled=true;await writing;for(const r of made)await drop(r);await list();tell(`${made.length} test rounds removed.`)}
+  :async()=>{if(cloud&&!tiers.trying&&!tiers.user){tell('Sign in first, so that the test rounds go to your account.');return}if(!tiers.clubs){box.close();tiers.seePro();return}
+   b.disabled=true;try{const l=await golfTests.make(tell,undefined,all);for(const r of l)await save(r);if(failed)return;sync.soon(0);await list();tell(`${l.length} test rounds added, with your own clubs.`)}catch(e){console.warn(e);b.disabled=false;tell('The test rounds could not be made. Check your connection.')}};
+ const b=button(made.length?`Remove ${made.length} test rounds`:'Add 20 test rounds',go);b.classList.add('across');return b;
 }
 addEventListener('rounds-synced',()=>{const e=box.querySelector('.kept-in');if(e)e.textContent=sync.say()});
 
@@ -234,7 +245,7 @@ function card(r,note,fresh){
  const ratings=ratingRows(()=>{const v=ratings.get();if(v!==undefined){r.rating=v;save(r)}});ratings.draw(null,r.rating||null);
  const table=el('table',{},el('thead',{},el('tr',{},...[r.course?'Shots':'Hole','Score','','Putts','Pen.'].map(t=>el(t?'th':'td',{textContent:t,...(t?{scope:'col'}:{})})))),body);
  show(r.name,[el('div',{className:'rounds-form two'},field('Date',date),teeRow,totalRow,parRow,...ratings.rows),totalSay,all,holes],[
-  button('Delete',async()=>{try{await writing;shown=false;if(golfLive.is(r)||r.done===false)golfLive.stop();await store.remove(r.id);await sync.removed(r.id)}catch(e){console.warn(e);tell('The round could not be deleted.');return}await list();tell('Round deleted.',{text:'Undo',run:async()=>{await save(r);list()}})},'danger'),...(r.done===false&&golfLive.track&&golfLive.is(r)?[button('Save track',golfLive.saveTrack)]:[]),...(r.done===false?[button('Map',()=>{box.close();golfLive.resume(r)}),button('Finish round',()=>golfLive.finish(r),'main')]:[button('Done',list,'main')])]);
+  button('Delete',async()=>{try{await writing;shown=false;if(golfLive.is(r)||r.done===false)golfLive.stop();await drop(r)}catch(e){console.warn(e);tell('The round could not be deleted.');return}await list();tell('Round deleted.',{text:'Undo',run:async()=>{await save(r);list()}})},'danger'),...(r.done===false&&golfLive.track&&golfLive.is(r)?[button('Save track',golfLive.saveTrack)]:[]),...(r.done===false?[button('Map',()=>{box.close();golfLive.resume(r)}),button('Finish round',()=>golfLive.finish(r),'main')]:[button('Done',list,'main')])]);
  holes.append(...(r.course?[el('p',{className:'soft',textContent:'Press a hole number to put its shots on the map.'})]:[]),table,warn);draw();box.dataset.at=r.id;if(note)tell(note);if(fresh)boxes.score[0].focus();
  if(!r.course)return;
  const me=trip,oneSet=r.holes.every(h=>h.k===r.holes[0].k);app.load(r.course).then(c=>{ // the tees can only be changed while the course's file is there
