@@ -8,13 +8,13 @@ const b36=n=>Math.round(n).toString(36),int=s=>parseInt(s,36),e6=x=>Math.round(x
 function pack(r){
  const{holes,...top}=r;let at=[0,0];const place=p=>{if(!p)return 0;const q=p.map(e6),s=b36(q[0]-at[0])+','+b36(q[1]-at[1]);at=q;return s};
  const words=[],word=w=>{if(w==null)return-1;const i=words.indexOf(w);return i<0?words.push(w)-1:i};
- const rows=holes.map(h=>[h.k,h.n,h.par,h.yds,h.hcp,h.score,h.putts,h.pen,(h.auto?1:0)+(h.ownPar?2:0),b36(h.at||0),h.shots.map(s=>[place(s.at),word(s.club),word(s.lie),(s.own?1:0)+(s.guess?2:0)+(s.guessClub?4:0),word(s.src),s.t?b36(s.t):'',s.acc??''].join()).join(';'),place(h.end)]);
+ const rows=holes.map(h=>[h.k,h.n,h.par,h.yds,h.hcp,h.score,h.putts,h.pen,(h.auto?1:0)+(h.ownPar?2:0),b36(h.at||0),h.shots.map(s=>[place(s.at),word(s.club),word(s.lie),(s.own?1:0)+(s.guess?2:0)+(s.guessClub?4:0),word(s.src),s.t?b36(s.t):'',s.acc??'',...(s.aim?s.aim.map((x,i)=>b36(e6(x)-e6(s.at[i]))):[])].join()).join(';'),place(h.end)]);
  return JSON.stringify([1,top,words,rows]);
 }
 function unpack(text){
  const[v,top,words,holes]=JSON.parse(text);if(v!==1)throw Error('This round was saved by a newer version of the app.');
  let at=[0,0];const place=s=>{if(!s)return null;at=s.split(',').map((x,i)=>at[i]+int(x));return at.map(x=>x/1e6)};
- return{...top,holes:holes.map(([k,n,par,yds,hcp,score,putts,pen,bits,time,shots,end])=>({k,n,par,yds,hcp,score,putts,pen,auto:!!(bits&1),ownPar:!!(bits&2),at:int(time),shots:shots?shots.split(';').map(s=>{const[x,y,club,lie,bits,src,t,acc]=s.split(',');return{at:place(x+','+y),club:words[club]??null,lie:words[lie]??null,own:!!(bits&1),src:words[src]??null,...(bits&2?{guess:true}:{}),...(bits&4?{guessClub:true}:{}),...(t?{t:int(t)}:{}),...(acc?{acc:+acc}:{})}}):[],end:place(end)}))};
+ return{...top,holes:holes.map(([k,n,par,yds,hcp,score,putts,pen,bits,time,shots,end])=>({k,n,par,yds,hcp,score,putts,pen,auto:!!(bits&1),ownPar:!!(bits&2),at:int(time),shots:shots?shots.split(';').map(s=>{const[x,y,club,lie,bits,src,t,acc,ax,ay]=s.split(','),from=place(x+','+y);return{at:from,club:words[club]??null,lie:words[lie]??null,own:!!(bits&1),src:words[src]??null,...(bits&2?{guess:true}:{}),...(bits&4?{guessClub:true}:{}),...(t?{t:int(t)}:{}),...(acc?{acc:+acc}:{}),...(ay!==undefined?{aim:[(e6(from[0])+int(ax))/1e6,(e6(from[1])+int(ay))/1e6]}:{})}}):[],end:place(end)}))};
 }
 // Two copies of a round that were both changed: hole by hole the newer one, and for the rest the copy changed last.
 function merge(a,b){

@@ -461,6 +461,7 @@ async function live(){
    await until('the note to be kept with the saved plan, and nothing else changed',before=>{const a=JSON.parse(before)['druids-glen/0/2'],b=JSON.parse(localStorage.getItem('plans'))['druids-glen/0/2'];return/Wind\./.test(b.note)&&/Left of the pond/.test(b.note)&&JSON.stringify([a.tee,a.drive,a.mid,a.green])===JSON.stringify([b.tee,b.drive,b.mid,b.green])},before)}
   await stand(mid);if(!i){await press('#shotlog','Distance');await says('the distance to the green','Green: front \\d+, middle \\d+, back \\d+ yards')}
   await press('#shotlog','Mark shot');await marked(2);
+  {const s=(await round()).holes[0].shots[0];if(!s.aim||s.aim.some(x=>!Number.isFinite(x))||Math.hypot(s.aim[0]-s.at[0],s.aim[1]-s.at[1])<.0003)throw Error(`Live: the tee shot did not keep the target of the plan: ${JSON.stringify(s)}`)}
   if(i===4){await page.reload(READY);await on(5);const h=(await round()).holes;if(h[4].shots.length!==2||h[3].score!==4)throw Error('Live: the reload lost something');if(!await page.evaluate(()=>document.body.classList.contains('quiet')))throw Error('Live: slopes came back with the reload')}
   await stand(green);await press('#shotlog','Mark shot');await until('the ball on the green',()=>/putts/.test(document.querySelector('.log-say')?.textContent));
   await press('#shotlog','Putts: one more');if(i===6){await page.evaluate(()=>{location.hash='druids-glen-hole-12'});await press('#toast','Back to it');await on(7)}
@@ -568,8 +569,39 @@ async function offline(){
  allOn=false;await context.close();
  console.log('\u2713 Offline');
 }
+// The club pages against shots worked out by hand, the 20 test rounds, and the shots around the targets on the map.
+async function clubs(){
+ const page=await browser.newPage();await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});page.on('pageerror',e=>problems.push(`Clubs: ${e.message}`));
+ const until=async(what,fn,...a)=>{try{await page.waitForFunction(fn,{timeout:SLOW,polling:100},...a)}catch{throw Error(`Clubs: timed out waiting for ${what}. Page: "${await page.evaluate(()=>document.querySelector('dialog[open]')?.innerText).catch(()=>'')}"`)}};
+ const press=async t=>until(`the button "${t}"`,t=>{const b=[...document.querySelectorAll('#rounds button')].find(b=>b.textContent===t||b.querySelector('b')?.textContent===t);b?.click();return!!b},t);
+ await page.goto(`${base}?try=pro#west-seattle-golf-course-hole-12`,READY);await until('the hole',()=>/plays like/.test(document.getElementById('shots').textContent));
+ if(await page.$eval('#pattern',b=>b.hidden||b.getAttribute('aria-pressed')!=='false'))throw Error('Clubs: the switch for tracked shots is not there, or on at first');
+ await page.$eval('#my-rounds',b=>b.click());await until('My rounds',()=>document.querySelector('.handicap-row'));
+ // Shots north at a target 150 yards away. x yards right of it and y past it; then the same after the round went through the account's short form.
+ const got=await page.evaluate(async()=>{
+  const at=(x,y)=>[-122+x/121610/Math.cos(47*Math.PI/180),47+y/121610],hole=(x,y,pen=0)=>({k:0,n:1,par:3,yds:150,hcp:1,score:3,putts:2,pen,at:0,auto:true,shots:[{at:at(0,0),club:'8 iron',lie:'tee',own:false,src:'tap',aim:at(0,150)}],end:at(x,150+y)});
+  const r={v:1,id:'x',course:null,name:'x',played:'2026-05-01',at:1,mode:'past',done:true,total:null,par:null,rating:null,holes:[hole(4,-6),hole(-8,3),hole(2,0),hole(0,-100),hole(30,0,1)]};
+  const see=async r=>(await golfClubs.measure(golfClubs.shotsOf([r]))).get('8 iron').map(s=>[Math.round(s.right)+0,Math.round(s.far)+0,s.why||'']);return[await see(r),await see(golfRoundSync.unpack(golfRoundSync.pack(r)))]});
+ const want=[[4,-6,''],[-8,3,''],[2,0,''],[0,-100,'part swing'],[30,0,'hole with a penalty']];if(got.some(g=>JSON.stringify(g)!==JSON.stringify(want)))throw Error(`Clubs: got ${JSON.stringify(got)}, not ${JSON.stringify(want)} twice`);
+ await press('Add 20 test rounds');await until('the test rounds',()=>/^20 test rounds added/.test(document.querySelector('.say')?.textContent));
+ const made=await page.evaluate(async()=>{const l=await golfRounds.kept();return{n:l.length,handicap:golfHandicap.work(l,r=>golfRounds.result(r).score).value,sound:l.every(r=>r.test&&r.holes.length===18&&r.holes.every(h=>h.score===h.shots.length+h.putts+h.pen&&h.end&&h.shots.every(s=>s.aim&&s.club))),
+  off:golfStats.work(l,golfRounds.result,golfApp.yards).clubs.filter(c=>c.club!=='Sand wedge').map(c=>Math.abs(c.value-golfApp.log.bag().find(b=>b.club===c.club).yds)).reduce((a,b)=>Math.max(a,b))}});
+ if(made.n!==20||made.handicap!==3||!made.sound||made.off>12)throw Error(`Clubs: the test rounds are not as they should be: ${JSON.stringify(made)}`);
+ await press('Your clubs');await until('the chart',()=>document.querySelectorAll('.spread .shot').length>100&&document.querySelector('.spread .oval'));
+ if(await page.$eval('#rounds',e=>e.scrollWidth>e.clientWidth))throw Error('Clubs: the window is too wide for a phone');
+ await page.$eval('.clubs select',e=>{e.value='7 iron';e.dispatchEvent(new Event('change'))});await until('the 7 iron',()=>{const n=document.querySelectorAll('.spread .shot').length;return n>5&&n<100});
+ await page.$eval('.clubs li button',b=>b.click());await until('the shot on the map',()=>golfShots.on&&/7 iron/.test(document.querySelector('.log-shots [aria-pressed=true]')?.textContent));await page.evaluate(()=>golfShots.shut());
+ const drawn=()=>page.evaluate(()=>golfApp.pattern());
+ await page.evaluate(()=>{location.hash='west-seattle-golf-course-hole-12'});await until('the hole again',()=>golfApp.at().key==='west-seattle-golf-course/0/12'&&document.querySelectorAll('.yds').length);
+ if(await drawn())throw Error('Clubs: tracked shots show before they are switched on');
+ await page.$eval('#pattern',b=>b.click());await until('the tracked shots on the map',()=>golfApp.pattern()>20);
+ await page.$eval('#pattern',b=>b.click());if(await drawn())throw Error('Clubs: tracked shots do not switch off');
+ await page.$eval('#my-rounds',b=>b.click());await press('Remove 20 test rounds');await until('no rounds',()=>/removed/.test(document.querySelector('.say')?.textContent)&&!document.querySelector('.rounds-list'));
+ await page.evaluate(()=>sessionStorage.clear());await page.close();
+ console.log('\u2713 Clubs');
+}
 try{
-  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap,live,auto,stats,offline},only=process.argv.slice(2); // name some to run just those
+  const parts={desktop:()=>visit({width:1300,height:800},'Desktop'),phone:()=>visit({width:390,height:844,isMobile:true,hasTouch:true},'Phone'),account,tiers,safety,ease,tilted,rounds,shots,handicap,live,auto,stats,clubs,offline},only=process.argv.slice(2); // name some to run just those
   for(const[name,run]of Object.entries(parts))if(!only.length||only.includes(name))await run();
 }catch(e){problems.push(e.message)}
 await browser.close();server.close();

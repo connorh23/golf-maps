@@ -662,8 +662,26 @@ let ringTags=[],keepRings=false,aimed=null,ringTimer=0;
 const readRings=()=>{try{const r=JSON.parse(localStorage.getItem('rings'));keepRings=r===true||!!(r?.drive&&r?.green)}catch{}};readRings();
 const ringed=()=>plan?plan.pts.filter(t=>keepRings||aimed===t):[];
 function aim(t){if(aimed===t)return;aimed=t;drawRings();placeTags()}
+// The player's own tracked shots around each target, for the club of the shot: the latest as dots, and an oval that holds two of every three. clubs.js works them out from My rounds.
+let keepShots=false,patterns=null,patternJob=0,patternCount=0;try{keepShots=localStorage.getItem('pattern')==='1'}catch{}
+const patternOn=()=>keepShots&&tiers.on.rounds&&tiers.clubs;
+function loadPatterns(){
+ if(!patternOn()||!hole)return;const me=++patternJob;
+ loadRounds().then(()=>golfClubs.patterns()).then(p=>{if(me!==patternJob)return;patterns=p;drawPattern()}).catch(e=>{console.warn(e);if(me===patternJob)oops('Your shots did not load.',loadPatterns)});
+}
+for(const e of['rounds-changed','rounds-synced'])addEventListener(e,()=>{if(patterns)loadPatterns()});
+function drawPattern(){
+ const b=$('pattern');b.hidden=!tiers.on.rounds;b.setAttribute('aria-pressed',patternOn());
+ const legs=patternOn()&&plan&&named()?tags.map(m=>m.leg).filter(l=>l.club&&l.d):[],out=[];if(legs.length&&!patterns&&!patternJob)loadPatterns();
+ for(const l of legs){const p=patterns?.get(l.club);if(!p)continue;const at=(right,far)=>offLine(l.a,l.b,1+far/l.d,-right/l.d);
+  if(p.oval)out.push({type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[Array.from({length:49},(_,i)=>{const t=i%48*Math.PI/24;return at(p.oval.x+Math.cos(t)*p.oval.w,p.oval.y+Math.sin(t)*p.oval.h)})]}});
+  for(const s of p.shots)out.push({type:'Feature',properties:{},geometry:{type:'Point',coordinates:at(...s)}})}
+ patternCount=out.filter(f=>f.geometry.type==='Point').length;map.getSource('pattern').setData({type:'FeatureCollection',features:out});
+ const say=$('pattern-say'),some=legs.map(l=>l.club).filter((c,i,a)=>a.indexOf(c)===i),none=some.filter(c=>!patterns?.get(c));
+ say.hidden=!legs.length||!patterns||!none.length;say.textContent=none.length===some.length?'No tracked shots yet with the clubs on this hole.':`No tracked shots yet with the ${none.join(' or ')}.`;
+}
 function drawRings(){
- const on=ringed();$('shot-set').hidden=!hole;$('cards').setAttribute('aria-pressed',keepCards);$('plays').setAttribute('aria-pressed',playsLike&&terrainAt());$('rings').setAttribute('aria-pressed',keepRings);
+ drawPattern();const on=ringed();$('shot-set').hidden=!hole;$('cards').setAttribute('aria-pressed',keepCards);$('plays').setAttribute('aria-pressed',playsLike&&terrainAt());$('rings').setAttribute('aria-pressed',keepRings);
  map.getSource('rings').setData({type:'FeatureCollection',features:on.flatMap(({at:p})=>ringsAt(p).map(({n,yds,unit},i,all)=>{const r=yds/MY/RAD;
   return{type:'Feature',properties:{n,unit,far:i/(all.length-1)},geometry:{type:'Polygon',coordinates:[Array.from({length:73},(_,i)=>{const t=i%72*Math.PI/36;return[p[0]+Math.cos(t)*r/kx(p),p[1]+Math.sin(t)*r]})]}}}))});
  const n=on.reduce((n,t)=>n+ringsAt(t.at).length,0);
@@ -1103,7 +1121,7 @@ const setElev=e=>{Object.assign(elev,e);try{localStorage.setItem('elevation',JSO
 // A lock on what Pro would open here. Pressing one is answered by tiers.js.
 function drawLocks(){
  const lock=(id,on,kind)=>{const b=$(id);if(on){b.dataset.pro=kind;b.setAttribute('aria-description','Part of Pro')}else{delete b.dataset.pro;b.removeAttribute('aria-description')}},shut=!!course&&!terrainAt();
- for(const id of['art','elev','topo','plays','slopes','tilt'])lock(id,shut,'terrain');for(const id of['clubs','clubs-2'])lock(id,!tiers.clubs,'clubs');$('bag').classList.toggle('locked',!tiers.clubs);
+ for(const id of['art','elev','topo','plays','slopes','tilt'])lock(id,shut,'terrain');for(const id of['clubs','clubs-2','pattern'])lock(id,!tiers.clubs,'clubs');$('bag').classList.toggle('locked',!tiers.clubs);
 }
 async function drawArt(){
  drawLocks();$('view').hidden=!hole;$('art').setAttribute('aria-pressed',artOn());$('photo').setAttribute('aria-pressed',!artOn());$('relief-set').hidden=!hole||!artOn();drawElev();drawOutlines();
@@ -1318,12 +1336,13 @@ window.golfApp={
   ball(at,still){if(!logging?.plan||String(at)===String(logging.ball))return;logging.ball=at;if(!still)endNote();drawPlan();if(!still)at?fitBall():fitHole(hole)},
   tees(id){if(id&&teesOf()?.tees.some(t=>t.id===id)&&teeOf()?.id!==id)pickTee(id)},
   tools:()=>({moved:!!plan?.moved,ball:!!plan?.ball,saved:!!savedAt(hole),noting:document.body.classList.contains('noting')}),
-  onGreen:p=>onGreen(p),green:()=>greenRings()?.[0],plan:()=>{const p=savedAt(hole);return p&&{tee:p.tee,pts:targetsOf(p).map(t=>t.at)}},
+  onGreen:p=>onGreen(p),green:()=>greenRings()?.[0],aim:()=>plan?.pts[0]&&{from:starts()[0],to:plan.pts[0].at},plan:()=>{const p=savedAt(hole);return p&&{tee:p.tee,pts:targetsOf(p).map(t=>t.at)}},
   ready:()=>!!features.length,lineOf:(k,n)=>course.sets[k]?.holes.find(h=>h.n===n)?.line,bag:()=>tiers.clubs?inBag().map(c=>({...c})):[],clubs:()=>tiers.clubs?inBag().map(c=>c.club):[...NAMES],
   lie:p=>{if(!features.length)return null;for(const k of['green','bunker','tee','fairway'])if(features.some(f=>f.properties.k===k&&(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates).some(r=>inside(p,r))))return k;return'rough'}},
  sceneName:id=>sceneOf(courses.find(c=>c.id===id)),
  name:k=>courses.find(c=>c.id===k.split('/')[0])?.name||'another course',
  openBag:()=>openBag(),
+ pattern:()=>patternCount, // how many tracked shots are on the map
  greenColors:()=>!!map.getLayer('green-tint'),
  at:()=>({key:course&&hole?planKey():'',id:course?.id,locked:!!hole&&!terrainAt(),sample:course?.sample?`${course.id}/0/${course.sample[0]}`:''}),
  tilt:()=>tilt.state(),
@@ -1370,7 +1389,7 @@ let roundsFiles=null;
 const load=e=>new Promise((done,fail)=>{e.onload=done;e.onerror=()=>{e.remove();fail()};document.head.append(e)});
 function loadRounds(){
  const js=src=>load(el('script',{src}));
- return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js'),js('live.js'),js('stats.js'),...(tiers.on.auto?[js('detect.js')]:[])]).catch(e=>{roundsFiles=null;throw e});
+ return roundsFiles??=Promise.all([load(el('link',{rel:'stylesheet',href:'rounds.css'})),js('roundsync.js').then(()=>js('rounds.js')),js('shots.js'),js('handicap.js'),js('live.js'),js('stats.js'),js('clubs.js'),...(tiers.on.tests?[js('testrounds.js')]:[]),...(tiers.on.auto?[js('detect.js')]:[])]).catch(e=>{roundsFiles=null;throw e});
 }
 // A round that was being played goes on after a reload.
 function backToRound(){
@@ -1465,6 +1484,7 @@ $('strength').oninput=()=>setTopo({strength:+$('strength').value});
 $('colors').replaceChildren(...Object.entries(COLORS).map(([c,n])=>{const b=el('button',{className:'dot',title:n,onclick:()=>setTopo({color:c})});b.dataset.c=c;b.style.setProperty('--c',c);b.setAttribute('aria-label',n);return b}));
 $('lines').onclick=()=>{outlined[surface()]=!outlined[surface()];drawOutlines()};
 $('cards').onclick=()=>{keepCards=!keepCards;try{localStorage.setItem('cards',keepCards?'open':'closed')}catch{}for(const m of tags){m.open=keepCards;fillCard(m)}drawRings();placeTags()};
+$('pattern').onclick=()=>{keepShots=!keepShots;try{localStorage.setItem('pattern',keepShots?'1':'0')}catch{}patterns=null;patternJob=0;drawPattern()};
 $('rings').onclick=()=>{keepRings=!keepRings;try{localStorage.setItem('rings',keepRings)}catch{}aimed=null;drawRings();placeTags()};
 $('tee').onchange=e=>pickTee(e.target.value);
 addEventListener('keydown',e=>{if(e.key==='Escape'){stopPlacing();closeTree()}});
@@ -1519,6 +1539,9 @@ map.on('load',async()=>{
  map.addLayer({id:'trees-edge',type:'line',source:'trees',filter:tree('hit'),paint:{'line-color':'#d42f43','line-width':2.25}});
  map.addLayer({id:'trees-ring-edge',type:'line',source:'trees',filter:tree('clear'),paint:{'line-color':'#06231a','line-width':5,'line-opacity':.4,'line-blur':1.5}});
  map.addLayer({id:'trees-ring',type:'line',source:'trees',filter:tree('clear','dim'),paint:{'line-color':'#fff','line-width':['match',['get','k'],'dim',1.5,2.25],'line-opacity':['match',['get','k'],'dim',.4,1],'line-dasharray':[2.6,1.7]}});
+ map.addSource('pattern',{type:'geojson',data:empty,tolerance:0});map.addLayer({id:'pattern-fill',type:'fill',source:'pattern',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3c5697','fill-opacity':.28}});
+ map.addLayer({id:'pattern-edge',type:'line',source:'pattern',filter:['==',['geometry-type'],'Polygon'],paint:{'line-color':'#fff','line-width':1.5,'line-opacity':.9}});
+ map.addLayer({id:'pattern-dots',type:'circle',source:'pattern',filter:['==',['geometry-type'],'Point'],paint:{'circle-radius':['interpolate',['linear'],['zoom'],15,2,18,4],'circle-color':'#6f8ad2','circle-stroke-color':'#fff','circle-stroke-width':1}});
  map.addLayer({id:'rings-fill',type:'fill',source:'rings',paint:{'fill-color':'#fff','fill-opacity':.05}});
  map.addLayer({id:'rings-edge',type:'line',source:'rings',paint:{'line-color':'#06231a','line-width':2.75,'line-opacity':['interpolate',['linear'],['get','far'],0,.45,1,.18]}});
  map.addLayer({id:'rings',type:'line',source:'rings',paint:{'line-color':'#fff','line-width':1.25,'line-opacity':['interpolate',['linear'],['get','far'],0,1,1,.4]}});

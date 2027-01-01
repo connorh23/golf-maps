@@ -8,6 +8,7 @@ globalThis.golfLimits={
   rounds:false,  // My rounds: scorecards of rounds played. Being built, so it is only on in staging and trial runs
   estimate:false, // a handicap worked out from the rounds in My rounds. Only for staging, not even for trial runs, until a lawyer has said that it may be public
   auto:false,    // finding the shots of a round automatically, part of Pro. Only for staging until it has been right often enough on real courses
+  tests:false,   // a button in My rounds that adds made-up rounds, to try the averages and club pages with. Only for staging and trial runs
   pro:false,     // everything that needs a paid tier to exist: terrain and clubs for Pro only, and one course at a time for everyone else. Needs `checkout`.
  },
  plans:{guest:3,free:18,pro:Infinity},
