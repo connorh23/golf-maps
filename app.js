@@ -830,7 +830,7 @@ const SLOPES_FROM=50; // feet across 100 pixels, where the scale goes from 50 ft
 const GAP={low:32,medium:21,high:14},FLAT=.5; // least pixels between arrows, and the percent under which a spot counts as flat
 let slopeShown='';const greensOf=()=>features.filter(f=>f.properties.k==='green').flatMap(f=>f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates);
 const slopeFields=new WeakMap();
-// The slope on a 1 m grid over one green: a map from 'x,y' to [x, y, percent, direction downhill east, south].
+// The slope on a 1 m grid over one green: a map from 'x,y' to [x, y, percent, direction downhill east, south, height in metres].
 function slopeField(g,s){
  const was=slopeFields.get(g);if(was?.s===s)return was.f;
  const ring=g[0].map(p=>[(p[0]-s.w)*s.kx,(s.n-p[1])*s.ky]),xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]),pts=[],f=new Map();
@@ -841,27 +841,30 @@ function slopeField(g,s){
   let n=0,W=0,X=0,Y=0,Z=0,XX=0,XY=0,YY=0,XZ=0,YZ=0;
   for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){const d=i*i+j*j,p=d<=16&&at.get((x+i)+','+(y+j));if(!p)continue;const w=Math.exp(-d/4.5),z=p[2];n++;W+=w;X+=w*i;Y+=w*j;Z+=w*z;XX+=w*i*i;XY+=w*i*j;YY+=w*j*j;XZ+=w*i*z;YZ+=w*j*z}
   if(n<12)continue;const a=XX-X*X/W,b=XY-X*Y/W,c=YY-Y*Y/W,u=XZ-X*Z/W,v=YZ-Y*Z/W,D=a*c-b*b;if(D<1e-6)continue;
-  const gx=(u*c-v*b)/D,gy=(v*a-u*b)/D,m=Math.hypot(gx,gy);f.set(x+','+y,[x+.5,y+.5,m*100,m?-gx/m:0,m?-gy/m:0]);
+  const gx=(u*c-v*b)/D,gy=(v*a-u*b)/D,m=Math.hypot(gx,gy);f.set(x+','+y,[x+.5,y+.5,m*100,m?-gx/m:0,m?-gy/m:0,(Z-gx*X-gy*Y)/W]);
  }
  slopeFields.set(g,{s,f});return f;
 }
 function drawSlopes(){
  if(!map.getSource('slopes'))return;
- $('slopes').setAttribute('aria-pressed',slopesOn());$('slopes').hidden=!hole;drawGreenBar();
- const ft=perPx(),s=ground?.id===course?.id&&ground?.s,show=slopesOn()&&s&&features.length&&ft*100<SLOPES_FROM,mpp=ft*.3048006096;
- const every=Math.max(.5,Math.round(GAP[topo.density]*mpp*4)/4),b=show&&map.getBounds(),key=show?[course.id,hole.n,every,!!greenView,features.length,topo.color,topo.strength].join():'';
+ $('slopes').setAttribute('aria-pressed',slopesOn());$('slopes').hidden=!hole;drawGreenBar();drawGreenTint();
+ const ft=perPx(),s=ground?.id===course?.id&&ground?.s,show=(slopesOn()||tinted())&&s&&features.length&&ft*100<SLOPES_FROM,mpp=ft*.3048006096;
+ const every=Math.max(.5,Math.round(GAP[topo.density]*mpp*4)/4),b=show&&map.getBounds(),key=show?[course.id,hole.n,every,!!greenView,greenView&&greenLook,features.length,topo.color,topo.strength].join():'';
  const seen=show?greensOf().filter(g=>g[0].some(p=>b.contains(p))||greenView===g||inside(map.getCenter().toArray(),g)):[],now=key&&key+seen.map(g=>g[0][0]).join();
  if(now===slopeShown)return;slopeShown=now;
  const o=topo.strength/100,line=Math.min(1,o*3),black=topo.color==='#06231a'; // short lines on a pale green need more than long contour lines to read the same
  for(const[l,c,w,a]of[['slopes-edge',black?'#ffffff':'#06231a',2.9,line*(black?.3:.5)],['slopes',topo.color,1.35,line]]){map.setPaintProperty(l,'line-color',c);map.setPaintProperty(l,'line-width',w);map.setPaintProperty(l,'line-opacity',a)}
- map.setLayoutProperty('slopes-label','icon-image',['concat',`pct-${topo.color.slice(1)}-`,['to-string',['get','pct']]]);map.setPaintProperty('slopes-label','icon-opacity',Math.min(1,o+.45));
+ map.setLayoutProperty('slopes-label','icon-image',['concat',`${greenView&&greenLook==='height'?'up':'pct'}-${topo.color.slice(1)}-`,['to-string',['get','pct']]]);map.setPaintProperty('slopes-label','icon-opacity',Math.min(1,o+.45));
  const out=[],apart=greenView?Math.ceil(84*mpp/every):0,add=c=>out.push({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:c}}),ll=(a,b)=>[s.w+a/s.kx,s.n-b/s.ky];
  for(const g of seen){
+  if(greenView&&greenLook==='height'&&g!==greenView)continue;
   const f=slopeField(g,s),v=[...f.values()],X=v.map(q=>q[0]),Y=v.map(q=>q[1]),numbers=[],lines=[];
   for(let j=Math.ceil(Math.min(...Y)/every);j*every<=Math.max(...Y);j++)for(let i=Math.ceil(Math.min(...X)/every);i*every<=Math.max(...X);i++){
    const x=i*every,y=j*every,q=f.get(Math.floor(x)+','+Math.floor(y));if(q)(apart&&i%apart===0&&j%apart===0?numbers:lines).push([x,y,...q.slice(2)]);
   }
-  for(const[x,y,pct]of numbers)out.push({type:'Feature',properties:{pct:Math.round(pct)},geometry:{type:'Point',coordinates:ll(x,y)}});
+  const low=greenView&&greenLook==='height'&&greenHeights(f).lo;
+  for(const[x,y,pct,,,z]of numbers)out.push({type:'Feature',properties:{pct:low===false?Math.round(pct):(Math.max(0,z-low)/.3048).toFixed(1)},geometry:{type:'Point',coordinates:ll(x,y)}});
+  if(low!==false||!slopesOn())continue;
   for(const[x,y,pct,dx,dy]of lines){
    if(numbers.some(n=>Math.hypot(n[0]-x,n[1]-y)<17*mpp))continue; // room to read the number
    if(pct<FLAT){const q=every*.06;add([ll(x-q,y),ll(x+q,y)]);continue}
@@ -900,16 +903,42 @@ map.on('moveend',()=>{
  if(greenView&&!arriving&&(perPx()*100>=SLOPES_FROM||!greenView[0].some(p=>map.getBounds().contains(p))&&!inside(map.getCenter().toArray(),greenView)))closeGreen();
  else if(!greenView&&map.getMaxZoom()>HOLE_ZOOM&&map.getZoom()<=HOLE_ZOOM)map.setMaxZoom(HOLE_ZOOM);
 });
+// In the green view the green can also be colored, by how steep it is or by how high it is above its own lowest spot.
+const LOOKS=['arrows','slope','height'];let greenLook='arrows';try{const v=localStorage.getItem('greenLook');if(LOOKS.includes(v))greenLook=v}catch{}
+const tinted=()=>!!greenView&&greenLook!=='arrows'&&!quiet&&!!hole&&terrainAt();
+const STEEP=[[1,'#2e8b57'],[2,'#a6cf6b'],[3,'#f7e36f'],[4,'#f0a03c'],[6,'#d4492c'],[1/0,'#7d1f45']]; // up to this many percent, and its color
+const STEEP_RGB=STEEP.map(([,h])=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)));
+const greenHeights=f=>{const z=Float64Array.from(f.values(),q=>q[5]).sort(),at=q=>z[Math.round((z.length-1)*q)];return{lo:at(.02),hi:at(.98)}}; // all but the last bit at each end, so one edge that falls away doesn't use up the colors
+let greenTint='';
+function drawGreenTint(){
+ const s=ground?.id===course?.id&&ground?.s,f=tinted()&&s&&slopeField(greenView,s),key=f&&f.size?[course.id,greenView[0][0],greenLook].join():'';document.body.classList.toggle('green-colors',!!key);
+ if(key===greenTint)return;greenTint=key;dropLayer('green-tint');if(!key)return;
+ const ring=greenView[0].map(p=>[(p[0]-s.w)*s.kx,(s.n-p[1])*s.ky]),xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]),x0=Math.floor(Math.min(...xs)),y0=Math.floor(Math.min(...ys)),W=Math.ceil(Math.max(...xs))-x0,H=Math.ceil(Math.max(...ys))-y0;
+ const steep=greenLook==='slope',n=Math.min(12,1400/Math.max(W,H)|0),w=W*n,h=H*n,c=el('canvas',{width:w,height:h}),g=c.getContext('2d'),d=g.createImageData(w,h),out=new Uint32Array(d.data.buffer);
+ const S=W+4,v=new Float32Array(S*(H+4)).fill(NaN);for(const q of f.values())v[(Math.floor(q[1])-y0+2)*S+Math.floor(q[0])-x0+2]=steep?q[2]:q[5];
+ for(let pass=0;pass<3;pass++){const was=v.slice();for(let i=S+1;i<v.length-S-1;i++)if(v[i]!==v[i]){let a=0,k=0;for(const j of[-S-1,-S,1-S,-1,1,S-1,S,S+1])if(was[i+j]===was[i+j]){a+=was[i+j];k++}if(k)v[i]=a/k}} // carry the values out past the edge
+ const{lo,hi}=greenHeights(f),k=1023/Math.max(hi-lo,.15),rgb=STEEP_RGB.map(([r,g,b])=>(255<<24|b<<16|g<<8|r)>>>0);
+ for(let y=0,o=0;y<h;y++){const Y=(y+.5)/n+1.5,j=Y|0,t=Y-j;for(let x=0;x<w;x++,o++){const X=(x+.5)/n+1.5,i=j*S+(X|0),u=X-(X|0),z=(v[i]*(1-u)+v[i+1]*u)*(1-t)+(v[i+S]*(1-u)+v[i+S+1]*u)*t;
+  if(z===z)out[o]=steep?rgb[STEEP.findIndex(q=>z<q[0])]:LUT[Math.max(0,Math.min(1023,(z-lo)*k|0))]}}
+ g.putImageData(d,0,0);g.globalCompositeOperation='destination-in';g.beginPath();ring.forEach(([x,y],i)=>g[i?'lineTo':'moveTo']((x-x0)*n,(y-y0)*n));g.fill();
+ const ll=(x,y)=>[s.w+x/s.kx,s.n-y/s.ky];
+ map.addSource('green-tint',{type:'canvas',canvas:c,coordinates:[ll(x0,y0),ll(x0+W,y0),ll(x0+W,y0+H),ll(x0,y0+H)],animate:false});
+ map.addLayer({id:'green-tint',type:'raster',source:'green-tint',paint:{'raster-fade-duration':0,'raster-opacity':.85}},FIRST_LINE);
+}
+const setGreenLook=v=>{greenLook=v;try{localStorage.setItem('greenLook',v)}catch{}drawSlopes()};
 function drawGreenBar(){
  $('green-bar').hidden=!greenView;if(!greenView)return;
  const s=ground?.id===course?.id&&ground?.s,v=s?[...slopeField(greenView,s).values()].map(q=>q[2]).sort((a,b)=>a-b):[],at=q=>Math.round(v[Math.floor((v.length-1)*q)]);
  $('green-text').textContent=!s?'Loading the slopes':!v.length?'The slopes of this green are not mapped':!slopes.on?'Slope lines are off':`Arrows point downhill. Mostly ${at(.1)} to ${at(.9)}% slope.`;
- $('green-on').hidden=slopes.on||!v.length;
+ const key=!!v.length&&tinted();for(const k of LOOKS)$('green-'+k).setAttribute('aria-pressed',greenLook===k);
+ $('green-text').hidden=key;$('green-steep').hidden=!key||greenLook!=='slope';$('green-high').hidden=!key||greenLook!=='height';
+ if(key&&greenLook==='height'){const{lo,hi}=greenHeights(slopeField(greenView,s));$('green-rise').textContent=`+${((hi-lo)/.3048).toFixed(1)} ft`}
+ $('green-on').hidden=slopes.on||!v.length||key;
 }
 // Elevation labels are drawn as small pictures, since the page cannot load map fonts.
 map.on('styleimagemissing',e=>{
- const m=/^(?:ft|pct)-([0-9a-f]{6})-(-?\d+)$/.exec(e.id);if(!m||map.hasImage(e.id))return;
- const c=document.createElement('canvas'),g=c.getContext('2d'),f='600 24px Archivo, system-ui, sans-serif',t=m[2]+(e.id[0]==='p'?'%':' ft');
+ const m=/^(?:ft|pct|up)-([0-9a-f]{6})-(-?[\d.]+)$/.exec(e.id);if(!m||map.hasImage(e.id))return;
+ const c=document.createElement('canvas'),g=c.getContext('2d'),f='600 24px Archivo, system-ui, sans-serif',t=m[2]+(e.id[0]==='p'?'%':e.id[0]==='u'?'':' ft');
  g.font=f;c.width=Math.ceil(g.measureText(t).width)+12;c.height=32;
  g.font=f;g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=6;g.strokeStyle=m[1]==='06231a'?'#ffffff':'#06231a';g.fillStyle='#'+m[1];
  g.strokeText(t,c.width/2,17);g.fillText(t,c.width/2,17);
@@ -1295,6 +1324,7 @@ window.golfApp={
  sceneName:id=>sceneOf(courses.find(c=>c.id===id)),
  name:k=>courses.find(c=>c.id===k.split('/')[0])?.name||'another course',
  openBag:()=>openBag(),
+ greenColors:()=>!!map.getLayer('green-tint'),
  at:()=>({key:course&&hole?planKey():'',id:course?.id,locked:!!hole&&!terrainAt(),sample:course?.sample?`${course.id}/0/${course.sample[0]}`:''}),
  tilt:()=>tilt.state(),
  trees:()=>marked.map(t=>{const q=map.project(t.at),b=map.getContainer().getBoundingClientRect();return{x:q.x+b.x,y:q.y+b.y,clear:t.gap>=0}}), // the marked trees on the screen, for the site checks
@@ -1441,7 +1471,9 @@ addEventListener('keydown',e=>{if(e.key==='Escape'){stopPlacing();closeTree()}})
 map.on('click',e=>{if(planless()){logging.click(e.lngLat.toArray());return}if(placing&&plan){plan.tee=e.lngLat.toArray();keepPlan();stopPlacing();placePoints();movers.get('tee').setLngLat(plan.tee);measure();return}
  const tree=!placing&&treeUnder(e.point),was=treeTip?.key;closeTree();if(tree){if(tree.key!==was)openTree(tree);return}
  pressGreen(e.lngLat.toArray())});
-$('green-back').onclick=()=>closeGreen(true);$('green-on').onclick=()=>setSlopes(true);$('slopes').onclick=()=>setSlopes(!slopes.on);
+$('green-back').onclick=()=>closeGreen(true);for(const k of LOOKS)$('green-'+k).onclick=()=>setGreenLook(k);
+$('green-steep').innerHTML=STEEP.map(([to,c],i)=>`<i style="background:${c}"></i><span>${to<1/0?`${i?STEEP[i-1][0]:0}–${to}`:STEEP[i-1][0]+'+'}</span>`).map(t=>`<span>${t}</span>`).join('')+'<b>%</b>';$('green-tints').style.background=$('tints').style.background;
+$('green-on').onclick=()=>setSlopes(true);$('slopes').onclick=()=>setSlopes(!slopes.on);
 $('profile-fold').onclick=()=>{folded=profileOpen()?'folded':'open';try{localStorage.setItem('profile',folded)}catch{}drawProfile();if(!hole||!holeView)return;if(!greenView&&Math.abs(map.getZoom()-holeView.zoom)<.03)fitHole(hole);else placeTags()}; // a view the player has not zoomed makes room for it
 $('plays').onclick=()=>{playsLike=!playsLike;try{localStorage.setItem('playsLike',playsLike)}catch{}hideArcs();if(plan)measure()};
 $('elev').onclick=()=>setElev({on:!elev.on});
