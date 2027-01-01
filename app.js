@@ -214,7 +214,7 @@ function ballPlan(ball){
   pts=[...at,hole.green].map(at=>({at,shape:null}))}
  fromBall={key,plan:{tee:ball,pts,note:base.note||'',moved:!!kept?.moved,ball:true}};return fromBall.plan;
 }
-function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags,...playMarks])m.remove();closeTree();marked=[];map.getSource('trees').setData(empty);map.getSource('leash').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];playMarks=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings()}
+function clearPlan(){bending&&(bending.grip=false);stopBend();if(namer){namer.m.remove();namer=null}for(const m of[...movers.values(),...tags,...bends,...bendTags,...playMarks])m.remove();closeTree();marked=[];map.getSource('trees').setData(empty);map.getSource('leash').setData(empty);movers=new Map();tags=[];bends=[];bendTags=[];playMarks=[];plan=null;aimed=null;hideArcs();arcEnds=[];sweep=null;drawEnds();map.getSource('shots').setData(empty);drawRings();drawProfile()}
 let opened=null; // which cards were open, so drawing the same hole again, as when its outlines arrive, does not close them
 function drawPlan(){
  const same=hole&&opened?.key===planKey();opened={key:hole?planKey():'',open:same?(tags.length?tags.map(m=>m.open):opened.open):[]};
@@ -425,7 +425,7 @@ function measure(){
  const from=starts();plan.pts.forEach((t,i)=>followAim(t,from[i]));const legs=plan.pts.map((t,i)=>({t,a:from[i],b:t.at,d:Math.round(yards(from[i],t.at)),up:upTo(from[i],t.at)}));
  for(const l of legs){const k=choose(l.d,l.up);l.club=k?.c.club||'';l.plays=k?k.plays:l.d;l.off=offStock(k);l.past=pastBag(k)?`${l.off} yds past your ${l.club}`:'';l.stock=k&&named()&&!l.past?l.off?`${Math.abs(l.off)} yds ${l.off>0?'over':'under'} stock ${k.c.yds}`:`Stock ${k.c.yds} yds`:''}
  for(const l of legs)playShare.set(l.t,playsLike&&l.up!==null&&l.d&&Math.abs(l.plays-l.d)>=3?l.plays/l.d:1);
- drawTrees(legs);drawShots(legs);drawMarks(legs);
+ drawTrees(legs);drawShots(legs);drawMarks(legs);drawProfile();
  while(tags.length>legs.length)tags.pop().remove();
  while(tags.length<legs.length)tags.push(newCard(tags.length).setLngLat(legs[0].a).addTo(map));
  legs.forEach((l,i)=>{tags[i].setLngLat(l.t.card||l.b);tags[i].leg=l;fillCard(tags[i])});drawLeash();
@@ -440,6 +440,29 @@ function drawMarks(legs){
  while(playMarks.length>legs.length)playMarks.pop().remove();
  while(playMarks.length<legs.length){const e=el('div',{className:'plays'},el('i',{className:'gap'}),el('i',{className:'end'}),el('span'));e.setAttribute('aria-hidden','true');playMarks.push(new maplibregl.Marker({element:e}).setLngLat(legs[0].a).addTo(map))}
  legs.forEach((l,i)=>{const e=playMarks[i].getElement();playMarks[i].setLngLat(l.b);e.hidden=playShare.get(l.t)===1;e.lastChild.textContent=`${l.plays>l.d?'\u25b2':'\u25bc'} plays ${l.plays}`});
+}
+// The elevation widget over the hole bar: the ground from the start through each target point to the green, along straight lines. It opens by default except on phones, where it starts as a tab.
+let folded=null;try{folded=localStorage.getItem('profile')}catch{}
+const profileOpen=()=>folded?folded==='open':!phone.matches;
+function drawProfile(){
+ const on=!!plan&&!!hole&&!quiet&&terrainAt(),open=on&&profileOpen(),c=document.body.classList;
+ $('profile').hidden=!on;$('profile').classList.toggle('folded',!open);c.toggle('profiled',open);c.toggle('profile-tab',on&&!open);$('profile-fold').setAttribute('aria-expanded',open);if(!open)return;
+ const at=starts(),far=[0];for(let i=1;i<at.length;i++)far.push(far[i-1]+yards(at[i-1],at[i]));
+ const total=far.at(-1),N=120,land=[];let i=1;
+ for(let n=0;n<=N;n++){const d=total*n/N;while(i<at.length-1&&d>far[i])i++;const h=heightAt(along(at[i-1],at[i],Math.min(d-far[i-1],far[i]-far[i-1])));if(h===h)land.push([d,h])}
+ const box=$('profile-view'),from=heightAt(at[0]),tops=at.map(heightAt);
+ if(!total||land.length<N*.9||tops.some(h=>h!==h)){box.replaceChildren();$('profile-say').textContent=ground?.id===course.id?'No heights for part of this hole':'Loading heights';return}
+ const W=Math.max(120,box.clientWidth-20),up=tops.map(h=>Math.round(h-from)),start=plan.ball?'ball':'start',ft=u=>u?`${u>0?'+':'\u2212'}${Math.abs(u)} ft`:'0 ft';
+ const hs=land.map(p=>p[1]),low=Math.min(...hs),high=Math.max(...hs),span=Math.max(30,high-low),x=d=>9+(W-18)*d/total,y=h=>64-(h-(low+high)/2+span/2)/span*40; // at least 30 ft from bottom to top, so a flat hole looks flat
+ const line=land.map(([d,h])=>`${x(d).toFixed(1)} ${y(h).toFixed(1)}`).join('L'),put=(n,a,t)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in a)e.setAttribute(k,a[k]);if(t!==undefined)e.textContent=t;return e};
+ const svg=put('svg',{viewBox:`0 0 ${W} 82`,role:'img','aria-label':`Ground along the hole. ${at.slice(1).map((_,k)=>`${pointName(k)}, ${Math.round(far[k+1])} yards from the ${start}: ${up[k+1]?`${Math.abs(up[k+1])} feet ${up[k+1]>0?'above':'below'} it`:'level with it'}`).join('. ')}.`});
+ svg.append(put('path',{class:'land',d:`M${line}L${x(total)} 68L${x(0)} 68Z`}),put('path',{class:'top',d:`M${line}`}));
+ let edge=-99;at.forEach((_,k)=>{const X=x(far[k]),Y=y(tops[k]),last=k===at.length-1,anchor=k?last?'end':'middle':'start',tx=k?last?W:X:0;
+  if(k)svg.append(put('path',{class:'drop',d:`M${X} 14V${Y-6}M${X} ${Y+6}V68`}));
+  svg.append(put('circle',{class:'mark',cx:X,cy:Y,r:5.5}),put('circle',{class:'dot',cx:X,cy:Y,r:1.75}));
+  const left=anchor==='start'?0:anchor==='end'?W-46:X-23;if(left<edge+4&&!last)return;if(last&&left<edge+4)for(const e of [...svg.querySelectorAll(`[data-k="${k-1}"]`)])e.remove(); // the green keeps its numbers when two points are too close for both
+  edge=left+46;svg.append(put('text',{x:tx,y:10,'text-anchor':anchor,'data-k':k},k?ft(up[k]):plan.ball?'Ball':'Start'),put('text',{class:'soft',x:tx,y:81,'text-anchor':anchor,'data-k':k},k?`${Math.round(far[k])} yds`:'0'))});
+ box.replaceChildren(svg);const end=up.at(-1);$('profile-say').textContent=end?`Green is ${Math.abs(end)} ft ${end>0?'above':'below'} the ${start}`:`Green is level with the ${start}`;
 }
 // Shaped shots. A shot can start along an aim line that points away from its target and curve back to it. Dragging the shot line sideways sets the
 // aim point; dragging it back onto the line makes the shot straight again. A shape is kept per shot as t, how far along the shot the aim point sits (0 to 1),
@@ -671,11 +694,11 @@ function placeTags(){
  const box=map.getContainer(),W=box.clientWidth,H=box.clientHeight,o=box.getBoundingClientRect();
  const pts=starts().map(p=>map.project(p));
  const blocks=[]; // [left, top, right, bottom, how bad it is to cover]
- for(const e of document.querySelectorAll('#menu,#tools,#bar,#card,.maplibregl-ctrl-group,.maplibregl-ctrl-attrib')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,300])}
+ for(const e of document.querySelectorAll('#menu,#tools,#tilt,#bar,#card,#profile,.maplibregl-ctrl-group,.maplibregl-ctrl-attrib')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,300])}
  for(const e of box.querySelectorAll('.arc-tag,.hole,.bend-tag,.bend.on i,.aim-name')){const r=e.getBoundingClientRect();if(r.width)blocks.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top,e.classList.contains('hole')?25:130])}
  for(const p of pts)blocks.push([p.x-15,p.y-15,p.x+15,p.y+15,120]);
  // Moves a card out from under the buttons and back from the edges, by up to its own height and half its width.
- const top=[],low=[];for(const[q,l]of[['#menu',top],['#layers',top],['#bar',low],['.maplibregl-ctrl-group',low],['.maplibregl-ctrl-attrib',low]]){const r=document.querySelector(q)?.getBoundingClientRect();if(r?.width)l.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top])}
+ const top=[],low=[];for(const[q,l]of[['#menu',top],['#layers',top],['#bar',low],['#profile',low],['.maplibregl-ctrl-group',low],['.maplibregl-ctrl-attrib',low]]){const r=document.querySelector(q)?.getBoundingClientRect();if(r?.width)l.push([r.left-o.left,r.top-o.top,r.right-o.left,r.bottom-o.top])}
  const clear=(x,y,w,h)=>{
   const by=(v,to,most)=>v+Math.max(-most,Math.min(most,to-v)),X=by(x,Math.max(w/2+6,Math.min(W-w/2-6,x)),w/2),over=([a,,c])=>a<X+w/2+3&&c>X-w/2-3;
   const from=Math.max(6,...top.filter(over).map(r=>r[3]+6)),to=Math.min(H-6,...low.filter(over).map(r=>r[1]-6));
@@ -1419,6 +1442,7 @@ map.on('click',e=>{if(planless()){logging.click(e.lngLat.toArray());return}if(pl
  const tree=!placing&&treeUnder(e.point),was=treeTip?.key;closeTree();if(tree){if(tree.key!==was)openTree(tree);return}
  pressGreen(e.lngLat.toArray())});
 $('green-back').onclick=()=>closeGreen(true);$('green-on').onclick=()=>setSlopes(true);$('slopes').onclick=()=>setSlopes(!slopes.on);
+$('profile-fold').onclick=()=>{folded=profileOpen()?'folded':'open';try{localStorage.setItem('profile',folded)}catch{}drawProfile();if(!hole||!holeView)return;if(!greenView&&Math.abs(map.getZoom()-holeView.zoom)<.03)fitHole(hole);else placeTags()}; // a view the player has not zoomed makes room for it
 $('plays').onclick=()=>{playsLike=!playsLike;try{localStorage.setItem('playsLike',playsLike)}catch{}hideArcs();if(plan)measure()};
 $('elev').onclick=()=>setElev({on:!elev.on});
 $('elev-opacity').oninput=()=>setElev({opacity:+$('elev-opacity').value});
@@ -1427,7 +1451,7 @@ $('photo').onclick=()=>{if(art)setArt(false)};$('art').onclick=()=>{if(!art)setA
 const setArt=on=>{art=on;try{localStorage.setItem('rendering',art?'1':'0')}catch{}status('');drawBar();drawArt()};
 let wide;const sizer=new ResizeObserver(()=>{const w=map.getContainer().clientWidth+'x'+map.getContainer().clientHeight;if(wide&&w!==wide&&courses.length)course?refit():fit(corners(county));wide=w});
 sizer.observe($('map'));
-const refit=()=>{map.resize();if(greenView){fitGreen();return}hole?fitHole(hole):pick(null,true)};
+const refit=()=>{map.resize();drawProfile();if(greenView){fitGreen();return}hole?fitHole(hole):pick(null,true)};
 
 map.on('error',e=>{if(e.sourceId==='photo'||/img\//.test(e.error?.message||'')){if($('load').textContent==='Loading satellite photo')status('');oops('The satellite photo did not load.',()=>course?reopen():location.reload())}});
 map.on('data',e=>{if(e.sourceId==='photo'&&map.getSource('photo')&&map.isSourceLoaded('photo')&&$('load').textContent==='Loading satellite photo')status('')});
@@ -1478,7 +1502,7 @@ map.on('load',async()=>{
  map.addLayer({id:'leash-edge',type:'line',source:'leash',paint:{'line-color':'#06231a','line-width':3.5,'line-opacity':.45}});map.addLayer({id:'leash',type:'line',source:'leash',paint:{'line-color':'#fff','line-width':1.25,'line-opacity':.9}});
  map.addLayer({id:'ends-edge',type:'line',source:'ends',filter:['==',['get','over'],0],layout:{'line-join':'round'},paint:{'line-color':'#06231a','line-width':5.5,'line-opacity':.8}});map.addLayer({id:'ends-over',type:'line',source:'ends',filter:['==',['get','over'],1],paint:{'line-color':AIM,'line-width':1.1,'line-dasharray':[7,4]}});map.addLayer({id:'ends',type:'line',source:'ends',filter:['==',['get','over'],0],layout:{'line-join':'round'},paint:{'line-color':AIM,'line-width':2}});
  map.addLayer({id:'shots-edge',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#06231a','line-width':6,'line-opacity':.55}});map.addLayer({id:'shots',type:'line',source:'shots',filter:shot('flight'),layout:{'line-join':'round'},paint:{'line-color':'#fff','line-width':3}});
- setTimeout(()=>document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show'),innerWidth<=760?0:6000); // credits fold into the i button
+ setTimeout(()=>{document.querySelector('.maplibregl-ctrl-attrib').classList.remove('maplibregl-compact-show');placeTags()},innerWidth<=760?0:6000); // credits fold into the i button
  status('');drawLocks();readDrafts();route();addEventListener('hashchange',route);started();backToRound();
 });
 }
